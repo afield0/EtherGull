@@ -24,6 +24,29 @@ Disconnect board power and unplug the adapter from USB before wiring. Locate phy
 
 Plug the adapter into the host, open its serial port at **115200 baud, 8N1, flow control off**, then apply PoE or USB-C power to the board to see the boot log. [Luckfox serial login guide](https://wiki.luckfox.com/Luckfox-Lume/Login/)
 
+### 2-inch LCD wiring
+
+Use the eight-pin **Waveshare 2inch LCD Module (ST7789VW)**. Disconnect PoE, USB power and the serial adapter before wiring. Find pin 1 on the Lume and count **physical header pins** as shown. Match the labels printed on the LCD board, since cable colors and plug orientation can vary.
+
+![Luckfox Lume 40-pin header and eight connections to the Waveshare LCD](docs/lcd-wiring.svg)
+
+| LCD | Lume pin | Signal | Function |
+| --- | ---: | --- | --- |
+| VCC | 17 | 3.3 V | Match the Lume's logic voltage. Avoid 5 V pins 2 and 4. |
+| GND | 20 | Ground | Leaves pin 6 available for the serial console. |
+| DIN | 19 | PD12 / SPI1 MOSI | Sends commands and pixels to the LCD. |
+| CLK | 23 | PD11 / SPI1 CLK | Serial clock |
+| CS | 24 | PD10 / SPI1 CS0 | Hardware chip select, active low |
+| DC | 18 | PG14 | Low for commands, high for data |
+| RST | 22 | PG15 | Pulse low to reset, then drive high. |
+| BL | 11 | PD16 | Drive high to enable the backlight. |
+
+Leave **pin 21 (MISO)** open. Remove any SPI loopback jumper between pins 19 and 21. Keep UART8 disabled because it shares pins 23 and 24 with SPI1.
+
+**Bench verification pending.** DC, RST and BL are proposed EtherGull assignments. Before attaching the LCD, boot the Lume and check that `/dev/spidev1.0` exists and that PG14, PG15 and PD16 are free. Toggle each output and verify 0 V and 3.3 V at its header pin with a meter. Power down again before connecting the display.
+
+[Lume header drawing](https://wiki.luckfox.com/Luckfox-Lume/Pinout/) · [SPI1 pin assignments](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/SPI/) · [Waveshare interface](https://www.waveshare.com/2inch-lcd-module.htm) · [LCD schematic](https://files.waveshare.com/upload/e/ee/2inch_LCD_Module_SchDoc.pdf)
+
 ## Firmware design
 
 The Luckfox Buildroot SDK will produce a minimal Linux kernel and BusyBox initramfs. The device will boot from NAND, keep runtime state and logs in RAM, and mount any configuration card read-only. Normal operation must leave persistent storage untouched so that unplugging the cable can serve as the power switch.

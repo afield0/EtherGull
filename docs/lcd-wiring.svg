@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="626" viewBox="0 0 920 626" role="img" aria-labelledby="title desc">
+<title id="title">Luckfox Lume T153 to Waveshare 2-inch LCD</title>
+<desc id="desc">Physical header pins, with pin 1 at the upper left. 17 to VCC, 20 to GND, 19 to DIN, 23 to CLK, 24 to CS, 18 to DC, 22 to RST, 11 to BL.</desc>
+<style>
+text {font-family:DejaVu Sans,sans-serif;font-size:17px;fill:#173444}
+.head {font-size:20px;font-weight:bold}
+.num {font-size:15px;text-anchor:middle;font-weight:bold}
+.active {fill:white}
+.note {font-size:15px;fill:#425c6c}
+</style>
+<rect width="920" height="626" fill="white"/>
+<text x="26" y="36" class="head">Luckfox Lume T153</text>
+<text x="270" y="36" class="head">Physical pin / signal</text>
+<text x="595" y="36" class="head">Waveshare 2″ LCD</text>
+<text x="26" y="62" class="note">Top view · pin 1 at left</text>
+<text x="270" y="62" class="note">SPI1 · 3.3 V logic</text>
+<text x="595" y="62" class="note">ST7789VW · match printed labels</text>
+<rect x="58" y="78" width="115" height="486" rx="9" fill="#eaf0f4"/>
+<rect x="70" y="82" width="42" height="22" rx="5" fill="white"/><text x="91" y="98" class="num">1</text>
+<rect x="119" y="82" width="42" height="22" rx="5" fill="white"/><text x="140" y="98" class="num">2</text>
+<rect x="70" y="106" width="42" height="22" rx="5" fill="white"/><text x="91" y="122" class="num">3</text>
+<rect x="119" y="106" width="42" height="22" rx="5" fill="white"/><text x="140" y="122" class="num">4</text>
+<rect x="70" y="130" width="42" height="22" rx="5" fill="white"/><text x="91" y="146" class="num">5</text>
+<rect x="119" y="130" width="42" height="22" rx="5" fill="white"/><text x="140" y="146" class="num">6</text>
+<rect x="70" y="154" width="42" height="22" rx="5" fill="white"/><text x="91" y="170" class="num">7</text>
+<rect x="119" y="154" width="42" height="22" rx="5" fill="white"/><text x="140" y="170" class="num">8</text>
+<rect x="70" y="178" width="42" height="22" rx="5" fill="white"/><text x="91" y="194" class="num">9</text>
+<rect x="119" y="178" width="42" height="22" rx="5" fill="white"/><text x="140" y="194" class="num">10</text>
+<rect x="70" y="202" width="42" height="22" rx="5" fill="#077461"/><text x="91" y="218" class="num active">11</text>
+<rect x="119" y="202" width="42" height="22" rx="5" fill="white"/><text x="140" y="218" class="num">12</text>
+<rect x="70" y="226" width="42" height="22" rx="5" fill="white"/><text x="91" y="242" class="num">13</text>
+<rect x="119" y="226" width="42" height="22" rx="5" fill="white"/><text x="140" y="242" class="num">14</text>
+<rect x="70" y="250" width="42" height="22" rx="5" fill="white"/><text x="91" y="266" class="num">15</text>
+<rect x="119" y="250" width="42" height="22" rx="5" fill="white"/><text x="140" y="266" class="num">16</text>
+<rect x="70" y="274" width="42" height="22" rx="5" fill="#bf3441"/><text x="91" y="290" class="num active">17</text>
+<rect x="119" y="274" width="42" height="22" rx="5" fill="#077461"/><text x="140" y="290" class="num active">18</text>
+<rect x="70" y="298" width="42" height="22" rx="5" fill="#006fa6"/><text x="91" y="314" class="num active">19</text>
+<rect x="119" y="298" width="42" height="22" rx="5" fill="#263846"/><text x="140" y="314" class="num active">20</text>
+<rect x="70" y="322" width="42" height="22" rx="5" fill="white"/><text x="91" y="338" class="num">21</text>
+<rect x="119" y="322" width="42" height="22" rx="5" fill="#077461"/><text x="140" y="338" class="num active">22</text>
+<rect x="70" y="346" width="42" height="22" rx="5" fill="#006fa6"/><text x="91" y="362" class="num active">23</text>
+<rect x="119" y="346" width="42" height="22" rx="5" fill="#006fa6"/><text x="140" y="362" class="num active">24</text>
+<rect x="70" y="370" width="42" height="22" rx="5" fill="white"/><text x="91" y="386" class="num">25</text>
+<rect x="119" y="370" width="42" height="22" rx="5" fill="white"/><text x="140" y="386" class="num">26</text>
+<rect x="70" y="394" width="42" height="22" rx="5" fill="white"/><text x="91" y="410" class="num">27</text>
+<rect x="119" y="394" width="42" height="22" rx="5" fill="white"/><text x="140" y="410" class="num">28</text>
+<rect x="70" y="418" width="42" height="22" rx="5" fill="white"/><text x="91" y="434" class="num">29</text>
+<rect x="119" y="418" width="42" height="22" rx="5" fill="white"/><text x="140" y="434" class="num">30</text>
+<rect x="70" y="442" width="42" height="22" rx="5" fill="white"/><text x="91" y="458" class="num">31</text>
+<rect x="119" y="442" width="42" height="22" rx="5" fill="white"/><text x="140" y="458" class="num">32</text>
+<rect x="70" y="466" width="42" height="22" rx="5" fill="white"/><text x="91" y="482" class="num">33</text>
+<rect x="119" y="466" width="42" height="22" rx="5" fill="white"/><text x="140" y="482" class="num">34</text>
+<rect x="70" y="490" width="42" height="22" rx="5" fill="white"/><text x="91" y="506" class="num">35</text>
+<rect x="119" y="490" width="42" height="22" rx="5" fill="white"/><text x="140" y="506" class="num">36</text>
+<rect x="70" y="514" width="42" height="22" rx="5" fill="white"/><text x="91" y="530" class="num">37</text>
+<rect x="119" y="514" width="42" height="22" rx="5" fill="white"/><text x="140" y="530" class="num">38</text>
+<rect x="70" y="538" width="42" height="22" rx="5" fill="white"/><text x="91" y="554" class="num">39</text>
+<rect x="119" y="538" width="42" height="22" rx="5" fill="white"/><text x="140" y="554" class="num">40</text>
+<path d="M40 85l14 8-14 8Z" fill="#173444"/>
+<g transform="translate(0 112)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#bf3441"/>
+  <text x="291" y="5" class="num active">17</text>
+  <text x="328" y="6">3.3 V</text>
+  <path d="M462 0H577" stroke="#bf3441" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#bf3441"/><circle cx="577" r="6" fill="#bf3441"/>
+  <text x="595" y="6" font-weight="bold">VCC</text><text x="660" y="6">Supply</text>
+</g>
+<g transform="translate(0 171)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#263846"/>
+  <text x="291" y="5" class="num active">20</text>
+  <text x="328" y="6">Ground</text>
+  <path d="M462 0H577" stroke="#263846" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#263846"/><circle cx="577" r="6" fill="#263846"/>
+  <text x="595" y="6" font-weight="bold">GND</text><text x="660" y="6">Common ground</text>
+</g>
+<g transform="translate(0 230)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#006fa6"/>
+  <text x="291" y="5" class="num active">19</text>
+  <text x="328" y="6">PD12 · MOSI</text>
+  <path d="M462 0H577" stroke="#006fa6" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#006fa6"/><circle cx="577" r="6" fill="#006fa6"/>
+  <text x="595" y="6" font-weight="bold">DIN</text><text x="660" y="6">Pixel and command data</text>
+</g>
+<g transform="translate(0 289)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#006fa6"/>
+  <text x="291" y="5" class="num active">23</text>
+  <text x="328" y="6">PD11 · SCLK</text>
+  <path d="M462 0H577" stroke="#006fa6" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#006fa6"/><circle cx="577" r="6" fill="#006fa6"/>
+  <text x="595" y="6" font-weight="bold">CLK</text><text x="660" y="6">SPI clock</text>
+</g>
+<g transform="translate(0 348)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#006fa6"/>
+  <text x="291" y="5" class="num active">24</text>
+  <text x="328" y="6">PD10 · CS0</text>
+  <path d="M462 0H577" stroke="#006fa6" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#006fa6"/><circle cx="577" r="6" fill="#006fa6"/>
+  <text x="595" y="6" font-weight="bold">CS</text><text x="660" y="6">Chip select</text>
+</g>
+<g transform="translate(0 407)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#077461"/>
+  <text x="291" y="5" class="num active">18</text>
+  <text x="328" y="6">PG14</text>
+  <path d="M462 0H577" stroke="#077461" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#077461"/><circle cx="577" r="6" fill="#077461"/>
+  <text x="595" y="6" font-weight="bold">DC</text><text x="660" y="6">Data / command</text>
+</g>
+<g transform="translate(0 466)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#077461"/>
+  <text x="291" y="5" class="num active">22</text>
+  <text x="328" y="6">PG15</text>
+  <path d="M462 0H577" stroke="#077461" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#077461"/><circle cx="577" r="6" fill="#077461"/>
+  <text x="595" y="6" font-weight="bold">RST</text><text x="660" y="6">Reset</text>
+</g>
+<g transform="translate(0 525)">
+  <rect x="257" y="-24" width="641" height="48" rx="7" fill="#f3f7f9"/>
+  <rect x="270" y="-15" width="42" height="30" rx="5" fill="#077461"/>
+  <text x="291" y="5" class="num active">11</text>
+  <text x="328" y="6">PD16</text>
+  <path d="M462 0H577" stroke="#077461" stroke-width="4"/>
+  <circle cx="462" r="6" fill="#077461"/><circle cx="577" r="6" fill="#077461"/>
+  <text x="595" y="6" font-weight="bold">BL</text><text x="660" y="6">Backlight control</text>
+</g>
+<text x="26" y="601" class="note">Disconnect power before wiring. Leave pin 21 (MISO) open. The three green GPIO assignments are proposed.</text>
+</svg>
