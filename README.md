@@ -49,3 +49,7 @@ Complete these checks before implementing network diagnostics. Record the firmwa
 | Address configuration | DHCPv4 and DHCPv6 results, IPv6 Router Advertisements, and SLAAC address status |
 | Connectivity and policy | Profile-selected connectivity checks and observed settings compared with expected network policy |
 | Operational technology (OT) | Passive observations from traffic visible on the connected interface |
+
+## License
+
+EtherGull's original software is licensed under the [GNU General Public License, version 2 only](LICENSE) (`GPL-2.0-only`), unless a file specifies otherwise. Third-party components, including the Linux kernel and BusyBox, retain their own licenses and copyright notices.
