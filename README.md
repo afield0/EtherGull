@@ -16,6 +16,14 @@ EtherGull is a handheld Ethernet tester for checking link health, identifying th
 
 Estimated hardware budget is **US$50–60**, excluding enclosure development.
 
+### USB serial console wiring
+
+![Luckfox Lume T153 UART0 wiring. Connect physical pin 6 to adapter GND, pin 8 to RXD, and pin 10 to TXD. Leave adapter VCC open.](docs/uart0-wiring.svg)
+
+Disconnect board power and unplug the adapter from USB before wiring. Locate physical pin 1 on the Lume header and follow the even-numbered row to pins **6, 8, and 10**. Use an adapter with **3.3 V TX/RX logic levels** and follow its printed pin labels. Leave its power leads disconnected. [Luckfox UART pinout](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/UART/) · [Board pinout drawing](https://wiki.luckfox.com/Luckfox-Lume/Pinout/)
+
+Plug the adapter into the host, open its serial port at **115200 baud, 8N1, flow control off**, then apply PoE or USB-C power to the board to see the boot log. [Luckfox serial login guide](https://wiki.luckfox.com/Luckfox-Lume/Login/)
+
 ## Firmware design
 
 The Luckfox Buildroot SDK will produce a minimal Linux kernel and BusyBox initramfs. The device will boot from NAND, keep runtime state and logs in RAM, and mount any configuration card read-only. Normal operation must leave persistent storage untouched so that unplugging the cable can serve as the power switch.

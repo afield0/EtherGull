@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="442" viewBox="0 0 840 442" role="img" aria-labelledby="title desc">
+  <title id="title">Luckfox Lume T153 serial console wiring</title>
+  <desc id="desc">Connect header pin 6 to adapter GND, pin 8 (UART0 TX) to adapter RXD, and pin 10 (UART0 RX) to adapter TXD. Use 3.3 V logic. Leave adapter VCC disconnected. USB connects the adapter to the host.</desc>
+  <style>
+    text { font-family: system-ui, sans-serif; fill: #172f3b; }
+    .heading { font-size: 23px; font-weight: 700; }
+    .note { font-size: 16px; fill: #405966; }
+    .pin { font: bold 15px monospace; text-anchor: middle; }
+    .signal { font: bold 18px monospace; }
+    .wire { fill: none; stroke-width: 4; }
+  </style>
+  <rect width="840" height="442" rx="12" fill="#f4f7f8"/>
+  <text x="28" y="43" font-size="30" font-weight="700">UART0 serial console</text>
+  <rect x="26" y="67" width="378" height="295" rx="10" fill="white" stroke="#a3b8bf"/>
+  <rect x="534" y="67" width="280" height="295" rx="10" fill="white" stroke="#a3b8bf"/>
+  <text class="heading" x="45" y="102">Luckfox Lume T153</text>
+  <text class="note" x="45" y="128">40-pin header · first five pairs</text>
+  <text class="heading" x="552" y="102">USB-to-TTL adapter</text>
+  <text class="note" x="552" y="128">3.3 V logic · USB to host</text>
+
+  <!-- Physical pin numbers, starting at the pin-1 end of the header. -->
+  <g fill="#e8eff1" stroke="#8aa0a8">
+    <rect x="48" y="149" width="32" height="28" rx="3"/>
+    <circle cx="110" cy="163" r="14"/>
+    <circle cx="64" cy="199" r="14"/><circle cx="110" cy="199" r="14"/>
+    <circle cx="64" cy="235" r="14"/><circle cx="110" cy="235" r="14" fill="#dee6ea"/>
+    <circle cx="64" cy="277" r="14"/><circle cx="110" cy="277" r="14" fill="#daf2ec"/>
+    <circle cx="64" cy="319" r="14"/><circle cx="110" cy="319" r="14" fill="#ffebd8"/>
+  </g>
+  <g class="pin">
+    <text x="64" y="168">1</text><text x="110" y="168">2</text>
+    <text x="64" y="204">3</text><text x="110" y="204">4</text>
+    <text x="64" y="240">5</text><text x="110" y="240">6</text>
+    <text x="64" y="282">7</text><text x="110" y="282">8</text>
+    <text x="64" y="324">9</text><text x="110" y="324">10</text>
+  </g>
+  <text class="note" x="143" y="169">Find pin 1 on the board.</text>
+  <text class="note" x="552" y="169">Match printed signal labels.</text>
+  <text class="note" x="552" y="198">VCC · leave open</text>
+
+  <!-- Arrows show signal direction. Ground has no arrow. -->
+  <path class="wire" stroke="#526975" d="M125 235 H559"/>
+  <path class="wire" stroke="#007866" d="M125 277 H559"/>
+  <path fill="#007866" d="M480 269 l14 8 -14 8 Z"/>
+  <path class="wire" stroke="#a24d10" d="M125 319 H559"/>
+  <path fill="#a24d10" d="M464 311 l-14 8 14 8 Z"/>
+  <g fill="white" stroke-width="3">
+    <circle cx="560" cy="235" r="5" stroke="#526975"/>
+    <circle cx="560" cy="277" r="5" stroke="#007866"/>
+    <circle cx="560" cy="319" r="5" stroke="#a24d10"/>
+  </g>
+  <g class="signal">
+    <text x="143" y="228">GND</text><text x="578" y="241">GND</text>
+    <text x="143" y="270">UART0_TX · PB9</text><text x="578" y="283">RXD</text>
+    <text x="143" y="312">UART0_RX · PB10</text><text x="578" y="325">TXD</text>
+  </g>
+  <text class="note" x="28" y="398">Wire with power off. Power the board separately through PoE or USB-C.</text>
+  <text class="note" x="28" y="424">Terminal settings · 115200 baud · 8N1 · flow control off</text>
+</svg>
