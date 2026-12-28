@@ -1,0 +1,5 @@
+# Local SDK trees and firmware build artifacts
+/sdk/
+/build/
+/out/
+/output/
