@@ -10,7 +10,9 @@ EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a
 
 ## Current status
 
-**Active mode is installed on the bench Lume.** The optimized image passed a RAM boot and two unattended NAND restarts on USB-C power. Without a card, it requested IPv4 and IPv6 leases, negotiated gigabit full duplex on the non-PoE jack and ran switch discovery and Internet tests. The root filesystem runs in RAM.
+**Standalone microSD passed USB and PoE cold starts on the bench Lume.** The BootROM started EtherGull directly from the card. After [RTC setup and DDR3 training](bootloader/README.md#cold-start-investigation), the loader read the kernel and device tree from FAT32 and launched Linux on one CPU. The portrait application started, Active settings came from the card, both ports negotiated gigabit in separate tests, and DHCP, CDP, both public pings and HTTPS worked. The [standalone build](#standalone-microsd) leaves the factory NAND boot stages intact.
+
+**NAND fallback.** The optimized image passed a RAM boot and two unattended NAND restarts on USB-C power. Without a card, it requested IPv4 and IPv6 leases, negotiated gigabit full duplex on the non-PoE jack and ran switch discovery and Internet tests. The root filesystem runs in RAM.
 
 | Milestone from the first Boot0 serial message | Earlier passive image | Active image |
 | --- | ---: | ---: |
@@ -18,7 +20,7 @@ EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a
 | Backlight enabled after frame transfer | Unmeasured | 5.95–5.96 s |
 | Ethernet link detected | 12.07 s | 8.85–8.86 s |
 
-These are [USB-powered restart measurements](docs/development-image.md#nand-installation). They exclude the interval before Boot0, including PoE power negotiation. The physical microSD profiles, cold-start timing and recovery procedure still need hardware validation.
+These are [USB-powered restart measurements](docs/development-image.md#nand-installation). They exclude the interval before Boot0, including PoE power negotiation. On the standalone SD build, the operator measured approximately 28–30 seconds from PoE connection to the first visible NO LINK screen. Linux launched the LCD app at 2.49 seconds of kernel uptime and reported gigabit full duplex at 7.42 seconds. The Linux timestamps exclude PoE negotiation and loader time.
 
 ## Using the tester
 
@@ -31,6 +33,20 @@ The following modes describe the current source build. The link page shows the m
 | **Active** | Default without a card. Requests an IPv4 lease, enables IPv6 and runs local and Internet checks. Uses one port, preferring `eth1` when both are connected at selection time. |
 | **Silent** | Negotiates link and listens for traffic. Suppresses DHCP, IPv6 configuration, ping, DNS and web requests. |
 | **Development** | Uses `eth1` for active tests. The serial bootstrap enables temporary key-only SSH access. |
+
+### Boot paths and the LCD header
+
+Each page shows the running EtherGull application build at left and **loader / kernel** at right. `DEV` plus eight hexadecimal digits identifies the source contents under `src/` and `firmware/`. Run `scripts/firmware-version.sh` to compare a checkout. This ID can change after a RAM deployment and is independent of the Linux kernel version. The right label comes from an explicit kernel command-line tag. Missing, ambiguous or unrecognized tags show `UNKNOWN`. The profile source is independent of the boot path.
+
+| LCD label | Purpose | Status |
+| --- | --- | --- |
+| `NAND / NAND` | Permanent installation with the free loader and installed kernel | NAND selection and readback verified from RAM |
+| `NAND / SD` | Free NAND loader selected a development bundle from the card | SD selection and readback verified from RAM |
+| `SD / SD` | Standalone development from the sector-16 SD loader | Verified on the bench |
+| `U-BOOT / NAND`, `U-BOOT / SD`, `U-BOOT / RAM` | Evaluation using the factory loader | Existing boot workflows, new labels require updated images or commands |
+| `FEL / USB`, `FEL / SD` | USB recovery experiments | Combined selector booted Linux from SD through FEL in RAM |
+
+For the [proposed permanent installation](bootloader/README.md#permanent-nand-prototype), the developer puts a single `EGDEV.BIN` in the first FAT32 partition's root. A normal technician card can hold just `ethergull.ini`. A card with its own boot sector takes precedence on this board, so keep standalone cards separate. The factory loader is still installed on the bench board. It cannot select `EGDEV.BIN` by itself.
 
 ### Configure a microSD card
 
@@ -71,7 +87,7 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 ## Hardware and wiring
 
 - [Luckfox Lume T153](https://wiki.luckfox.com/Luckfox-Lume/Introduction/) with 128 MiB DDR3, 256 MiB SPI NAND and two Gigabit Ethernet ports.
-- [Waveshare 2-inch ST7789VW LCD](https://www.waveshare.com/wiki/2inch_LCD_Module) driven directly over SPI1 in 320 × 240 landscape, RGB565.
+- [Waveshare 2-inch ST7789VW LCD](https://www.waveshare.com/wiki/2inch_LCD_Module) driven directly over SPI1 in 240 × 320 portrait, RGB565. The original landscape left edge is at the top.
 - Compatible PoE module for single-cable use. USB-C and a 3.3 V USB-TTL adapter for bench work.
 - Optional FAT32 microSD card for profiles.
 
@@ -121,6 +137,29 @@ If using locally unpacked dependencies under `build/deps`, run `source scripts/l
 
 **Do not flash `out/boot.img` as a full NAND image.** It is an Android v2 boot payload for the existing bootloader. It lacks partition data and early boot stages. Start with [RAM staging](docs/development-image.md#ram-staging). The [NAND bench record](docs/development-image.md#nand-installation) describes the original installation and recovery backup. Restoration remains untested.
 
+### Standalone microSD
+
+After building Linux, run `scripts/build-standalone-sd.sh` from the repository root. This requires util-linux, dosfstools and mtools. Verify with `sha256sum -c build/ethergull-sd.img.sha256`. The script only creates local files.
+
+Write `build/ethergull-sd.img` as a whole-disk image to a spare card. Imaging replaces the partition table and existing data. The 256 MiB image includes the loader before the first partition and a 240 MiB FAT32 volume. Larger cards retain unused space. Boot with the card inserted. It defaults to Active.
+
+For kernel updates on an already bootable card, replace `zImage`, `linux.dtb` and the optional FEL rehearsal tree `felsd.dtb` together from `build/sd/` and refresh the checksums. Preserve `ethergull.ini`. The loader reads the two payloads by short name. A damaged payload can stop the boot after the ROM has selected the card. Remove the card with power off to return to NAND.
+
+### Serial test with factory U-Boot
+
+After building, run `scripts/stage-sd.sh` to assemble the files in `build/sd/`. Copy them to the root of the first FAT32 partition. The generated `ethergull.ini` selects **Active**. Preserve your existing profile when updating the other files. The script uses `mkimage` from PATH or the unpacked SDK.
+
+The bench NAND U-Boot reports `No MMC device available`. Its built-in FAT commands cannot reach `boot.scr`. The tested workaround uses a temporary read-only SDHC reader. Stop NAND U-Boot at its serial prompt and close the terminal before running these commands.
+
+```sh
+make -C bootloader sd
+python3 scripts/read-sd.py --port /dev/ttyUSB0
+```
+
+The host sends only the reader. It loads `lume.dtb` and `zImage` from the card and returns to U-Boot. The host checks both RAM CRCs against the local build. After verification, reconnect the terminal and enter the printed commands. This one-time boot leaves saved settings unchanged. A file-only card still boots NAND on the next normal restart.
+
+The separate `linux.dtb` is for the [direct Linux handoff](bootloader/README.md#phase-7-direct-linux-boot) without a firmware monitor. Copying the FAT files alone omits the first-stage loader.
+
 ### Update the application without rebooting
 
 Use a trusted development network, USB-C power, USB-TTL and the non-PoE Ethernet jack. Start from a running EtherGull image with link up. Close other serial terminals. The host needs Python 3 with pyserial, OpenSSH and a route to the board.
@@ -138,7 +177,7 @@ The bootstrap pins the board's host key over serial and starts Dropbear on TCP 2
 ## Next hardware checks
 
 1. Exercise Silent, invalid-card and Development startup with physical microSD cards and check traffic on the wire.
-2. Measure cold starts on USB-C and PoE, including time to first frame and first usable network result.
+2. Measure PoE negotiation, SD loading and first frame separately on repeated cold starts.
 3. Validate recovery and repeated power removal before field deployment.
 
 A consolidated summary screen, automatic fault explanations and saved field reports are planned. The current application presents individual diagnostic pages and keeps runtime logs in RAM.

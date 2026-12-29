@@ -1,6 +1,135 @@
 # EtherGull first stage for the Luckfox Lume T153
 
-**Phase 6 combines the DDR3 initializer and returning second stage in one USB FEL image. Do not flash these binaries.** The separate `stage1.bin` experiment still only prints a banner and stops. No hardware command below jumps into Linux.
+**Experimental. Keep NAND intact.** Phase 7 boots a test kernel from RAM through USB FEL. The separate `stage1.bin` experiment only prints a banner and stops. The integrated `direct.bin` passed a physical software restart from SD on 2026-12-29. The revised loader passed cold starts on USB and PoE. See the cold-start notes below.
+
+## Permanent NAND prototype
+
+**Read-only hardware tests. No NAND writer or migration is included.** Run `make -C bootloader test-selection` after building the OS. This produces three separate artifacts.
+
+| File | Role |
+| --- | --- |
+| `build/bootloader/permanent.bin` | Experimental first stage that checks SD before reading the installed kernel |
+| `build/EGDEV.BIN` | FAT32 root file for kernel development on a board running the free NAND loader |
+| `build/ethergull-nand.bin` | Proposed logical boot volume payload, never a raw flash image |
+
+The permanent loader reads the first MBR FAT32 partition for `EGDEV.BIN`. The EG01 header includes a route ID, DTB length, kernel length and CRC32 covering metadata and both payloads. The build tags the direct device tree with `ethergull_source=nand-sd` or `ethergull_source=nand`. A missing card, config-only card, failed read, bad checksum, invalid size or wrong image type causes the loader to try NAND. If neither is usable, the loader stops. CRC detects accidental damage. Only use trusted development media. A kernel failure after handoff requires removal of the development card and a restart.
+
+The reader targets only the bench W25N02KV geometry. It checks the spare markers, UBI erase-counter and volume headers and their CRCs, then orders the logical blocks of dynamic volume 4 in the sys partition. An ambiguous mapping requires recovery. This is a read-only subset of UBI. The baseline `permanent.bin` accepts EG01 only. The optional `compat.bin` can instead load specifically pinned Android v2 EtherGull images from the same volume. The build extracts the layout and CRC32 of each reference, retains the existing kernel and derives the no-monitor device tree from the board tree using a generated copy recipe. No factory executable is added to the new loader. This is an integrity check for trusted media, not signature verification. The current Android fallback contains the earlier LCD app, so it cannot display the new boot label.
+
+### Read-only NAND verification
+
+The board's 73 mapped boot volume blocks produced all 9,144,320 bytes of the previously installed EtherGull image. Its SHA256 matched `8bf81d3c92292679943d36ed64db7b301a52c31a3ac1db782858a09cb2b1aad9`. The independent local copy is in the ignored recovery directory. This comparison covers the logical boot payload, not a dump of every UBI volume.
+
+Set `REFERENCE` to an absolute path for the exact installed EtherGull `boot.img` and `DEVICE` to the current USB bus:device. Start with the card removed. Use fresh FEL sessions when changing RAM helpers. The first combined test after the audit stopped responding before the serial banner.
+
+```sh
+make -C bootloader audit test-compat rehearse-selection REFERENCE="$REFERENCE"
+python3 -B bootloader/install.py --device "$DEVICE" init
+python3 -B bootloader/install.py --device "$DEVICE" audit --reference "$REFERENCE"
+```
+
+After a fresh FEL reset, update `DEVICE`, run `init` again and run the selection check. This returns to FEL before Linux entry. It compares every byte of the staged DTB and kernel with the expected build. Omit `--console` to use a conservative delay instead of watching the UART. Use a fresh session for other storage helpers. The final Linux launcher runs at a separate address.
+
+```sh
+python3 -B bootloader/install.py --device "$DEVICE" select --expect nand --reference "$REFERENCE" --console /dev/ttyUSB0
+```
+
+After the NAND check returns to FEL, insert the verified card with `EGDEV.BIN` without resetting the board. Repeat with the same selector and a different expected source. The explicit expectation makes a silent NAND fallback fail the SD test.
+
+```sh
+python3 -B bootloader/install.py --device "$DEVICE" select --expect sd --console /dev/ttyUSB0
+```
+
+Both checks passed on the bench Lume in the same FEL session on 2026-12-29. USB readback matched every byte of both staged payloads in each run. The original selector took 42.85 s without a card and 19.07 s with the development bundle. These times include the UART polling interval and exclude USB readback and Linux startup.
+
+The optimized selector ran in the same FEL session for both media on 2026-12-29. Each staged kernel and device tree matched the reference files byte for byte. The SD run completed without a one-bit retry.
+
+| Selection path | Original | Optimized | Time saved |
+| --- | ---: | ---: | ---: |
+| No card, pinned NAND image | 42.85 s | 10.55 s on both runs | 75% |
+| Development card, EGDEV.BIN | 19.07 s | 8.80 s | 54% |
+
+These are selection and staging measurements in a prepared FEL session. Cold-start DDR initialization and time to the first LCD frame are outside the timed interval. The card's standalone loader and the installed NAND boot stages remain unchanged.
+
+To continue from a successful SD selection in that same session, run
+
+```sh
+python3 -B bootloader/install.py --device "$DEVICE" boot-selected --expect sd --console /dev/ttyUSB0
+```
+
+This deliberate one-way handoff rechecks both payloads and controller state, changes only the source label in the RAM device tree and runs the verified launcher. The serial trace goes to `build/bootloader/selected-serial.log`. Linux 5.10.198-ethergull reached login and the LCD app reported `DEV 965D6EA1` and `FEL / SD`. This exercise leaves the installed boot stages and card intact.
+
+The combined reader tries four-bit SD with CMD18 and automatic stop within each FAT cluster. A failed transfer gets a fresh one-bit CMD17 attempt. The SPI NAND reader uses the 24 MHz oscillator, 64-byte FIFO transactions and main-area-only data reads while keeping the bad-block marker checks on header pages. Large images use a byte-wise CRC table. Run `make -C bootloader test-override REFERENCE="$REFERENCE"` with Unicorn installed to exercise the ARM reader across fragmented clusters and inject a failed transfer.
+
+| Card state | Selected source | Selection and staging | Kernel bytes | DTB bytes |
+| --- | --- | ---: | ---: | ---: |
+| Absent | Installed NAND image | 42.85 s | 9,028,696 | 110,935 |
+| Inserted with valid `EGDEV.BIN` | Development SD image | 19.07 s | 9,029,272 | 110,935 |
+
+The selector ran from DRAM and returned to FEL without entering Linux or writing flash. The times exclude USB readback and Linux startup. Inserting the card after the ROM entered FEL isolated the override test from the card's own sector-16 loader. This does not verify a cold start from a free loader installed in NAND.
+
+The host tests compile the selection code and supply the real bundles with simulated, reordered UBI pages. They cover development precedence, fallback, truncation, data corruption, bad block markers, duplicate mappings and missing blocks. They do not test hardware timing, ROM loading from NAND or recovery from an interrupted flash.
+
+### Read-only SPI NAND timing experiment
+
+Use a fresh FEL session with the card removed. The benchmark requires the exact installed Android-format EtherGull image as an absolute path in `REFERENCE`. It runs one RAM helper for all four modes and leaves the board in FEL. Run the host test with Unicorn installed.
+
+```sh
+make -C bootloader test-nand-bench REFERENCE="$REFERENCE"
+python3 -B bootloader/install.py --device "$DEVICE" init
+python3 -B bootloader/install.py --device "$DEVICE" nand-bench --reference "$REFERENCE" --console /dev/ttyUSB0
+```
+
+Bench Lume, W25N02KV, 2026-12-29. Each row is one pass. All four USB readbacks matched the complete 9,144,320-byte reference image. Times in seconds come from host timestamps on serial markers, so small differences can include UART and host scheduling jitter. Each total covers the UBI scan through the verified, unpacked kernel and device tree. USB readback, DDR initialization, card probing and Linux startup are outside the timed interval.
+
+| SPI module clock | Cache data lanes | UBI scan | Read and stage | Check and unpack | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 12 MHz | 1 | 0.546 | 8.439 | 4.957 | 13.943 |
+| 12 MHz | 4 | 0.419 | 3.882 | 4.959 | 9.260 |
+| 24 MHz | 1 | 0.433 | 5.095 | 4.958 | 10.485 |
+| 24 MHz | 4 | 0.369 | 2.821 | 4.956 | 8.146 |
+
+The benchmark selects the 24 MHz oscillator with a divisor of one or two. Quad output uses opcode `0x6b` with a single-lane command, column and dummy byte, followed by 64 bytes on four lanes. ID, feature, page-to-cache and bad-block marker reads remain single-lane. It refuses quad reads if WP-E is set and never changes protection or ECC. The standard loader retains single-lane reads. At 24 MHz quad, checking and unpacking consumed about 61% of total time.
+
+## Cold-start investigation
+
+The original sector-16 build reached Linux after a software restart. After power removal, the USB-powered trace ended at `DDR3 start`, `bus`, `pll` in `build/cold-1798568439.log`. This locates the last observed execution before DDR training. It does not establish a power supply problem or confirm a PLL timeout.
+
+The diagnostic build prints the bus clock, DRAM gate and peripheral PLL registers, followed by the initial PHY registers. It sequences DDR PLL enable and lock detection before ungating output. A timeout logs PLL register values and triggers one bounded retry. On USB cold start, both attempts timed out in `build/cold-1798568674.log`. The observed DDR0 control values were `0xa0000000` and `0xe8000000`, both without lock bit 28. Removing the card restored NAND boot.
+
+The revised build adds the RTC setup observed in the factory MMIO trace at `0x070901f4`. On the USB cold start the register changed from `0x00004021` to `0x000040b4`. The PLL locked on the first attempt, DDR training and address checks passed, and the card supplied both `linux.dtb` and `zImage`. Linux reached login with no host upload. The local trace is `build/cold-1798568903.log`. The board read back loader SHA256 `3f06bd5e4817457a97ba352a3ba7535bdc11dab2abebee454c188e1068fd1270`.
+
+The subsequent PoE boot repeated the same register transition and passed DDR training without a retry. The local trace is `build/cold-1798568975.log`. The operator observed 28–30 seconds to the first NO LINK screen. The LCD app started at kernel uptime 2.49 s and eth0 reported 1 Gbit/s full duplex at 7.42 s. DHCP, CDP, both public pings and HTTPS passed. Pre-kernel timestamps were not recorded.
+
+The emulator exercises normal, retry and permanent failure paths and checks preservation of unrelated RTC fields. Verify on real hardware before installing any NAND boot code. To recover the NAND installation, remove power, take out the card and then reapply power.
+
+## USB-only bring-up and NAND capture
+
+From the repository root, build the tools and select the current FEL bus and device from `lsusb`. Hold FEL, press RESET and release FEL. The address can change on reset. No serial adapter is needed for these actions. If needed, append `--tool build/fel-tools/usr/bin/sunxi-fel --sudo` to the USB commands.
+
+```sh
+make -C bootloader test nand direct
+python3 -B bootloader/install.py --device BUS:DEVICE init
+python3 -B bootloader/install.py --device BUS:DEVICE backup --backup recovery/boot0-pages.bin
+python3 -B bootloader/nand_plan.py recovery/nand-lume-BOARD/mtd0.bin --pages recovery/boot0-pages.bin
+```
+
+Run `init` only once per cold FEL session. It verifies the SRAM upload, DDR training result, DRAM code and fresh nonce over USB. The bench Lume passed this step and returned SPI NAND ID `ef aa 22` with configuration `18`. The first attempt to replace the ID probe with a larger reader in the same session timed out. Start fresh after rebuilding a helper.
+
+The read-only backup helper is restricted to pages 0–511 on the W25N02KV. It compares two reads of 2,048 data bytes and 128 spare bytes per page with on-chip ECC enabled. On a fresh FEL session two controller-visible captures matched byte for byte, including spare data. The data area matched the existing MTD backup and all eight copies passed the offline audit. Preserve the original backup separately. The offline planner checks the existing factory copies and models replacing only the first 128 KiB block. No erase or program command is implemented. Seven retained copies cannot guarantee automatic fallback if a valid first image starts but hangs.
+
+## Standalone microSD experiment
+
+```sh
+scripts/build-standalone-sd.sh
+PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader test-direct
+```
+
+The builder creates `build/ethergull-sd.img` locally. It places the 64 KiB eGON image at sector 16 (8 KiB) and a FAT32 partition at sector 32768. The default profile is Active. The simulation substitutes DDR training, UART and SD controller access. It executes the compiled ARM FAT32 reader, compares both payloads and checks the Linux register handoff. The bench test used a larger FAT32 partition at the same start sector with the same loader and Linux payloads. The exact 256 MiB disk image has only been tested in simulation.
+
+The local log `build/sd-autonomous.log` shows DDR training, address test, direct microSD banner, SDHC selection, both file loads and Linux login in order. There was no FEL upload during restart and no factory Boot0 or U-Boot banner. The loader checks file lengths and magic values. It does not authenticate media. Use trusted cards.
+
+For a one-way rehearsal after USB `init`, insert a staged card with `felsd.dtb` and `zImage`, then run `python3 -B bootloader/install.py --device BUS:DEVICE rehearse`. This uploads the SD reader and handoff code to DRAM. Observe UART or the display independently. The FEL disconnect alone is insufficient evidence of a successful boot. The no-monitor tree uses one CPU. Never substitute the factory U-Boot tree `lume.dtb`.
 
 ## Build and check
 
@@ -21,7 +150,7 @@ The default build produces `stage1.elf` with symbols, `stage1.map`, an unsealed 
 
 ## Execute in an emulator
 
-Six image checks and eleven host transfer tests run without extra packages. Seven more tests execute linked ARM binaries using the optional Unicorn Python package.
+Six image checks and thirteen host transfer tests run without extra packages. Eight more tests execute linked ARM binaries using the optional Unicorn Python package.
 
 ```sh
 python3 -m pip install --target build/bootloader-test-deps unicorn==2.1.4
@@ -29,6 +158,31 @@ PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader emulate
 ```
 
 The startup test maps the 64 KiB image and mock clock, pin and UART register pages. It dirties BSS and enters in ARM System mode. It checks the supervisor stack, interrupt mask, register writes, transmitted bytes, status word and stop loop. The probe test runs at two addresses with only a 4 KiB page and UART registers mapped. It checks stack restoration, return codes, an unexpected line configuration and both transmit timeouts. Both suites passed with Buildroot GCC 15.3 and SDK GCC 10.3. The register model does not simulate clock timing or the BootROM.
+
+## Phase 7 direct Linux boot
+
+**Passed on the bench Lume on 2026-12-29.** The USB FEL path reached an EtherGull login without factory Boot0, U-Boot or a resident firmware monitor. The running kernel reported `5.10.198-ethergull` and CPU 0 online. The host still supplies the code and Linux files over USB. This test leaves NAND unchanged.
+
+The default Active profile started the LCD application, which opened SPI1 and received CDP data. The operator confirmed the display worked in landscape. The kernel reported gigabit full duplex on eth1 at 7.58 seconds of kernel uptime. DHCP, both public ping checks and Microsoft HTTPS succeeded. The portal probe reported NONE. The local captures are `build/phase7-stage40.log`, `build/phase7-launch40.log` and `build/phase7-boot40.log`.
+
+On this kernel, GPIO debug output alone cannot confirm the panel state. With `CONFIG_AW_PINCTRL_SUN8IW22_RTC=y` the pin driver inverts output read-back, while the main controller uses atomic set and clear writes. Check the screen visually before changing wiring or polarity.
+
+### Bring-up notes
+
+The first direct boot reached Linux in SVC mode on one CPU. Serial output stopped during SD initialization at 1.777 seconds. The initial capture is local in `build/phase7-mmc.log`. The revised test DTB disables the vendor `auto_print` switch that permits moving UART0 onto the card slot, keeps the SD driver available and disables CPU frequency scaling. The normal DTB in `out/` is unchanged.
+
+With UART0 retained on PB9/PB10 the SD controller reached 400 kHz. The next failure was a kernel panic inside `sunxi_l3_cache_partition_init` at 2.19 seconds. The local trace in `build/phase7-l3.log` shows a monitor call with ID `0x8000ff51` and PC `0x429017a8`. The vendor L3 partition driver probes firmware directly, even when the DTB omits PSCI and OP-TEE. The FEL-only boot arguments now skip that initializer with `initcall_blacklist=sunxi_l3_cache_partition_init`. This relies on the current kernel's `CONFIG_KALLSYMS=y` and the exact initializer name.
+
+Start in a fresh FEL session with a USB data cable and a separate 115200 TTL console. Close other serial clients. Use the same USB address for both commands. Run the second command only after the first succeeds. A reset between commands discards the staged kernel.
+
+```sh
+python3 bootloader/fel_test.py --device BUS:DEVICE --soc 1922 --port /dev/ttyUSB0 --chain --prepare-linux
+python3 bootloader/fel_test.py --device BUS:DEVICE --soc 1922 --port /dev/ttyUSB0 --boot-linux
+```
+
+The host checks the controller and peripheral state, compares all kernel bytes in RAM with the manifest-verified zImage, then refreshes and verifies the test tree and launcher. The launcher at `0x44001000` checks CPU state and both headers, prints a UART marker and holds the USB0 device controller in reset. **USB FEL disconnects by design.** The launcher hands control to Linux with the embedded initramfs. Normal EtherGull network profile behavior applies if userspace starts.
+
+The latest capture is in `build/bootloader/linux-serial.log`. Confirmation requires the launch marker, test kernel command line and login prompt in order without a panic or factory restart. Reset with FEL released to resume the installed image, or hold FEL during reset for a new RAM test.
 
 ## Phase 6 direct SRAM-to-DRAM call
 
@@ -57,9 +211,9 @@ Build the normal `out/` files first. Use the kernel build's `fdtget` and `fdtput
 PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader linux-plan
 ```
 
-Append `--prepare-linux` to the `--chain` command to stage both files over USB after the program returns. This writes and verifies a separate `build/bootloader/linux.dtb` at `0x43000000` and the manifest-checked `out/zImage` at `0x43100000`. The kernel has its initramfs built in. The test tree selects one CPU, removes the PSCI and OP-TEE firmware interfaces and sets boot arguments without changing the normal image. The host rejects staging overlaps with device-tree reservations.
+Append `--prepare-linux` to the `--chain` command to stage both files over USB after the program returns. This writes and verifies a separate `build/bootloader/fel.dtb` at `0x43000000` and the manifest-checked `out/zImage` at `0x43100000`. The kernel has its initramfs built in. The test tree selects one CPU, removes the PSCI and OP-TEE firmware interfaces and sets boot arguments without changing the normal image. The host rejects staging overlaps with device-tree reservations.
 
-The offline ARM entry stub sets r0 to zero, r1 to all ones and r2 to the DTB address, masks IRQ and FIQ, selects SVC mode and branches to the zImage address. The stub is excluded from the board images. A real boot still requires checking CPU and peripheral state, quiescing DMA and confirming Linux can run without the factory monitor.
+The shared ARM entry stub sets r0 to zero, r1 to all ones and r2 to the DTB address, masks IRQ and FIQ, selects SVC mode and branches to the zImage address. The Phase 6 rehearsal stops at this branch. Only Phase 7 uses the stub on the board.
 
 ## Phase 5 execution from DRAM
 
