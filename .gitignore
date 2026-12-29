@@ -4,6 +4,8 @@
 /out/
 /output/
 
+/special/
+
 # Board-specific factory recovery data
 /recovery/
 
