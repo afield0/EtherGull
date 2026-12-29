@@ -1,0 +1,63 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Called after both interfaces are up with IPv6 initially disabled.
+choose_profile() {
+    if [ ! -b /dev/mmcblk0 ]; then
+        if [ ! -d /sys/class/mmc_host/mmc0 ] || [ -e /sys/class/mmc_host/mmc0/mmc0:* ]; then return 1; fi
+        echo 'active yes yes - - - DEFAULT yes'
+        return
+    fi
+    block=/dev/mmcblk0
+    [ ! -b /dev/mmcblk0p1 ] || block=/dev/mmcblk0p1
+    mkdir -p /mnt/profile || return 1
+    mount -t vfat -o ro,nodev,noexec,nosuid "$block" /mnt/profile || return 1
+    file=/mnt/profile/ethergull.ini
+    if [ -f "$file" ] && [ "$(head -c 4097 "$file" | wc -c)" -le 4096 ]; then
+        eg-profile "$file"
+    else
+        echo 'silent no no - - - INVALID no'
+    fi
+    umount /mnt/profile
+}
+# The MMC host probes while the PHYs initialize. Wait through card debounce.
+sleep 1
+config=$(choose_profile) || config='silent no no - - - INVALID no'
+[ -n "$config" ] || config='silent no no - - - INVALID no'
+echo "$config" >/run/eg-profile
+read -r mode checks ipv6 speed vlan router source internet </run/eg-profile
+case "$mode" in active|development) ;; *) exit 0;; esac
+up() { grep -qx 1 "/sys/class/net/$1/carrier"; }
+while :; do
+    if up eth1; then dev=eth1
+    elif [ "$mode" = active ] && up eth0; then dev=eth0
+    else sleep 1; continue
+    fi
+    echo "$dev" >/run/eg-port
+    udhcpc -f -i "$dev" -p /run/eg-v4.pid -A 15 >/run/eg-v4.log 2>&1 &
+    v4=$!
+    v6=
+    if [ "$ipv6" = yes ]; then
+        echo 0 >"/proc/sys/net/ipv6/conf/$dev/disable_ipv6"
+        (sleep 3; exec udhcpc6 -f -i "$dev" -s /usr/bin/eg-v6 -A 60) >/run/eg-v6.log 2>&1 &
+        v6=$!
+    fi
+    tick=0
+    probe= web=
+    while up "$dev"; do
+        if [ "$checks" = yes ] && [ -s "/run/eg-$dev.lease" ]; then
+            if [ "$tick" = 0 ]; then
+                eg-check "$dev" &
+                probe=$!
+                if [ "$internet" = yes ]; then eg-internet "$dev" & web=$!; fi
+            fi
+            tick=$(((tick+1)%60))
+        fi
+        sleep 1
+    done
+    kill "$v4" $v6 $probe $web 2>/dev/null
+    wait
+    echo 1 >"/proc/sys/net/ipv6/conf/$dev/disable_ipv6"
+    interface="$dev" /usr/share/udhcpc/default.script deconfig
+    ip -4 addr flush dev "$dev"
+    rm -f /run/eg-port "/run/eg-$dev.check" "/run/eg-$dev.internet" "/run/eg-$dev.v6"
+done

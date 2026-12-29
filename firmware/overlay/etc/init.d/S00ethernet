@@ -1,0 +1,24 @@
+#!/bin/sh
+# Both PHYs share MDIO. Keep the board's reset intervals off the console path.
+[ "$1" = start ] || exit 0
+(
+    if ! insmod /lib/modules/sunxi-stmmac.ko; then
+        echo "EtherGull Ethernet driver failed" >/dev/console
+        exit 1
+    fi
+    for dev in eth0 eth1; do
+        if [ ! -e "/sys/class/net/$dev" ]; then
+            echo "EtherGull missing $dev" >/dev/console
+            exit 1
+        fi
+        # Only negotiate link. Suppress IPv6 address configuration and discovery.
+        ipv6=/proc/sys/net/ipv6/conf/$dev/disable_ipv6
+        if [ -e "$ipv6" ]; then
+            echo 1 > "$ipv6" || exit 1
+        fi
+        ip link set dev "$dev" up || exit 1
+    done
+    read -r uptime _ < /proc/uptime
+    echo "EtherGull Ethernet devices present at ${uptime}s" > /dev/kmsg
+    exec /usr/bin/eg-network
+) </dev/null >/run/ethernet.log 2>&1 &

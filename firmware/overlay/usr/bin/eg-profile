@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Validate a flat INI file without evaluating any content as shell commands.
+awk -F= '
+BEGIN { mode="silent"; probes="yes"; web="yes"; v6="yes" }
+{ sub(/\r$/, ""); if (NR > 64 || length > 128) bad=1 }
+/^[ \t]*([#;]|$)/ {next}
+{
+ gsub(/^[ \t]+|[ \t]+$/,"",$1); sub(/^[ \t]+/,"",$2); sub(/[ \t]+$/,"",$2)
+ k=tolower($1); v=tolower($2)
+ if(NF!=2 || seen[k]++) bad=1
+ if(k=="mode" && v~/^(active|silent|development)$/) mode=v
+ else if(k=="checks" && v~/^(yes|no)$/) probes=v
+ else if(k=="internet" && v~/^(yes|no)$/) web=v
+ else if(k=="ipv6" && v~/^(yes|no)$/) v6=v
+ else if(k=="vlan" && v~/^[1-9][0-9]*$/ && v+0<=4094) vlan=v
+ else if(k=="speed" && v~/^(10|100|1000)$/) speed=v
+ else if(k=="gateway" && split(v,a,"[.]")==4) {
+   for(i=1;i<=4;i++) if(a[i]!~/^[0-9]+$/ || a[i]+0>255 || length(a[i])>3) bad=1
+   gw=v
+ } else bad=1
+}
+END {
+ if(bad || !seen["mode"]) { print "silent no no - - - INVALID no"; exit 1 }
+ print mode,probes,v6,(speed?speed:"-"),(vlan?vlan:"-"),(gw?gw:"-"),"CARD",web
+}' "$1"

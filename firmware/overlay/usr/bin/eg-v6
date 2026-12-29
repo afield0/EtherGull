@@ -1,0 +1,13 @@
+#!/bin/sh
+case "$interface" in eth0|eth1) ;; *) exit 1;; esac
+file=/run/eg-$interface.v6
+case "$1" in
+  bound|renew)
+    case "$ipv6" in *[!a-fA-F0-9:]*|'') exit 1;; esac
+    case "$lease" in *[!0-9]*|'') exit 1;; esac
+    ip -6 addr replace "$ipv6/128" dev "$interface" valid_lft "$lease" preferred_lft "$lease" &&
+        echo "$ipv6" > "$file" ;;
+  deconfig|nak)
+    if [ -f "$file" ] && read -r old < "$file"; then ip -6 addr del "$old/128" dev "$interface"; fi
+    rm -f "$file";;
+esac

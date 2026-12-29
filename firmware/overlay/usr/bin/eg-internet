@@ -1,0 +1,66 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Run only for the interface with an active test profile and IPv4 lease.
+set -eu
+dev=$1
+case "$dev" in eth0|eth1) ;; *) exit 1;; esac
+allowed() {
+    read -r mode checks _v6 _speed _vlan _gw _src internet </run/eg-profile || return 1
+    case "$mode" in active|development) ;; *) return 1;; esac
+    [ "$checks" = yes ] && [ "$internet" = yes ] &&
+        grep -qx "$dev" /run/eg-port && grep -qx 1 "/sys/class/net/$dev/carrier"
+}
+allowed || exit 0
+file=/run/eg-$dev.internet
+addr=$(ip -4 -o addr show dev "$dev" scope global | awk 'NR==1 {split($4,a,"/"); print a[1]}')
+[ -n "$addr" ] || exit 0
+tmp=$(mktemp -d /run/eg-web.XXXXXX)
+trap 'rm -f "$tmp/body" "$tmp/state"; rmdir "$tmp"' EXIT
+trap 'exit 1' INT TERM
+sample() {
+    result=$(ping -I "$dev" -c 3 -w 5 -W 1 "$1" 2>&1 || :)
+    echo "$result" | awk '
+        BEGIN {loss="--"; avg="--"}
+        /packet loss/ {loss=$7; gsub(/%/,"",loss)}
+        /min\/avg\/max/ {split($0,t,"/"); avg=t[4]}
+        END {print loss,avg}'
+}
+https() {
+    code=$(eg-curl -q -4 --interface "$dev" --proto '=https' --connect-timeout 4 --max-time 7 \
+        --max-filesize 65536 -s -o "$tmp/body" -w '%{http_code}' "$1") || {
+        case $? in
+            6) echo DNS;; 7) echo CONNECT;; 28) echo TIMEOUT;;
+            60|77) echo CERT;; 35) echo TLS;; 63) echo TOO-LARGE;; *) echo ERROR;;
+        esac
+        return
+    }
+    case "$code" in
+        200) if [ "$2" = ncsi ]; then
+                 if printf 'Microsoft Connect Test' | cmp -s - "$tmp/body"; then echo PASS; else echo CONTENT; fi
+             elif grep -qi '^# Robots.txt file for www.microsoft.com' "$tmp/body"; then echo PASS
+             else echo CONTENT; fi ;;
+        3??) echo REDIRECT;;
+        *) echo "HTTP-$code";;
+    esac
+}
+save() {
+    allowed || exit 0
+    read -r uptime _ </proc/uptime
+    echo "$addr ${uptime%.*} $cf $google $ncsi $web" >"$tmp/state"
+    mv "$tmp/state" "$file"
+}
+cf=$(sample 1.1.1.1)
+google=$(sample 8.8.8.8)
+ncsi=WAIT web=WAIT
+save
+# This board can start at Unix epoch. Never disable TLS verification.
+if [ "$(date +%s)" -lt 1735689600 ]; then
+    timeout 12 ntpd -n -q -p time.cloudflare.com -p time.google.com >/dev/null 2>&1 || :
+fi
+if [ "$(date +%s)" -lt 1735689600 ]; then
+    ncsi=CLOCK web=CLOCK
+else
+    ncsi=$(https https://www.msftconnecttest.com/connecttest.txt ncsi)
+    web=$(https https://www.microsoft.com/robots.txt web)
+fi
+save

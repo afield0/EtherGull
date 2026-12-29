@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+dev="$(cd "$(dirname "$0")/../build/dev" && pwd)"
+addr=$(<"$dev/address")
+opts=(-F /dev/null -i "$dev/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes
+      -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dev/known_hosts"
+      -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=6)
+if [[ ${1:-} == --upload ]]; then
+    exec scp -O -P 2222 "${opts[@]}" "$2" "root@$addr:/run/egdev/next"
+fi
+exec ssh -p 2222 "${opts[@]}" "root@$addr" "$@"

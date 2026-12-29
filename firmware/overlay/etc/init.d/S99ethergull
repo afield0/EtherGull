@@ -1,0 +1,19 @@
+#!/bin/sh
+# The link screen can start while the Ethernet PHYs are still resetting.
+case "$1" in
+    start)
+        read -r uptime _ < /proc/uptime
+        echo "EtherGull link screen starting at ${uptime}s"
+        /usr/bin/eg-lcd link </dev/null >/run/ethergull.log 2>&1 &
+        echo "$!" > /run/ethergull.pid
+        ;;
+    stop)
+        if [ -r /run/ethergull.pid ]; then
+            read -r pid < /run/ethergull.pid
+            if [ "$(readlink /proc/"$pid"/exe)" = /usr/bin/eg-lcd ]; then
+                kill "$pid"
+            fi
+            rm -f /run/ethergull.pid
+        fi
+        ;;
+esac

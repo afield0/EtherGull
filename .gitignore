@@ -3,3 +3,8 @@
 /build/
 /out/
 /output/
+
+# Board-specific factory recovery data
+/recovery/
+
+__pycache__/

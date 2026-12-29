@@ -1,0 +1,25 @@
+#!/bin/sh
+# Run independently of LCD polling. Only test the selected local network.
+set -eu
+dev=$1
+file=/run/eg-$dev.check
+gw=$(ip -4 route show default dev "$dev" | awk '/via/{print $3; exit}')
+dns=$(awk -v d="$dev" '$1=="nameserver" && $NF==d && $2~/^[0-9.]+$/{print $2; exit}' /etc/resolv.conf)
+loss=-- avg=-- answer=SKIPPED
+if [ -n "$gw" ]; then
+    result=$(ping -I "$dev" -c 3 -W 1 "$gw" 2>&1 || :)
+    loss=$(echo "$result" | awk '/packet loss/{gsub(/%/,"",$7); print $7}')
+    avg=$(echo "$result" | awk -F/ '/min\/avg\/max/{print $4}')
+    if [ -n "$dns" ]; then
+        ptr=$(echo "$gw"|awk -F. '{print $4"."$3"."$2"."$1".in-addr.arpa."}')
+        reply=$(nslookup -type=PTR "$ptr" "$dns" 2>&1 || :)
+        case "$reply" in
+            *NXDOMAIN*) answer=NO-PTR;;
+            *"name ="*|*"Name:"*) answer=RESOLVED;;
+            *"SERVFAIL"*|*"REFUSED"*) answer=ERROR;;
+            *) answer=NO-ANSWER;;
+        esac
+    fi
+fi
+echo "${gw:---} ${loss:---} ${avg:---} $answer" > "$file.tmp"
+mv "$file.tmp" "$file"
