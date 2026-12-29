@@ -25,21 +25,31 @@ sample() {
         /min\/avg\/max/ {split($0,t,"/"); avg=t[4]}
         END {print loss,avg}'
 }
-https() {
-    code=$(eg-curl -q -4 --interface "$dev" --proto '=https' --connect-timeout 4 --max-time 7 \
-        --max-filesize 65536 -s -o "$tmp/body" -w '%{http_code}' "$1") || {
+probe() {
+    # Only the fixed captive portal URL permits plaintext. Never follow redirects.
+    case "$1" in
+        portal) proto='=http'; url=http://www.msftconnecttest.com/connecttest.txt;;
+        web) proto='=https'; url=https://www.microsoft.com/robots.txt;;
+        *) return 1;;
+    esac
+    code=$(eg-curl -q -4 --interface "$dev" --proto "$proto" --connect-timeout 4 --max-time 7 \
+        --max-filesize 65536 -s -o "$tmp/body" -w '%{http_code}' "$url") || {
         case $? in
             6) echo DNS;; 7) echo CONNECT;; 28) echo TIMEOUT;;
             60|77) echo CERT;; 35) echo TLS;; 63) echo TOO-LARGE;; *) echo ERROR;;
         esac
         return
     }
-    case "$code" in
-        200) if [ "$2" = ncsi ]; then
-                 if printf 'Microsoft Connect Test' | cmp -s - "$tmp/body"; then echo PASS; else echo CONTENT; fi
-             elif grep -qi '^# Robots.txt file for www.microsoft.com' "$tmp/body"; then echo PASS
-             else echo CONTENT; fi ;;
-        3??) echo REDIRECT;;
+    case "$1:$code" in
+        portal:200)
+            if printf 'Microsoft Connect Test' | cmp -s - "$tmp/body"; then
+                echo NONE
+            else
+                echo 'POSSIBLE'
+            fi ;;
+        portal:30[12378]|portal:511) echo POSSIBLE;;
+        web:200) echo PASS;;
+        web:3??) echo REDIRECT;;
         *) echo "HTTP-$code";;
     esac
 }
@@ -51,16 +61,16 @@ save() {
 }
 cf=$(sample 1.1.1.1)
 google=$(sample 8.8.8.8)
-ncsi=WAIT web=WAIT
+ncsi=$(probe portal)
+web=WAIT
 save
 # This board can start at Unix epoch. Never disable TLS verification.
 if [ "$(date +%s)" -lt 1735689600 ]; then
     timeout 12 ntpd -n -q -p time.cloudflare.com -p time.google.com >/dev/null 2>&1 || :
 fi
 if [ "$(date +%s)" -lt 1735689600 ]; then
-    ncsi=CLOCK web=CLOCK
+    web=CLOCK
 else
-    ncsi=$(https https://www.msftconnecttest.com/connecttest.txt ncsi)
-    web=$(https https://www.microsoft.com/robots.txt web)
+    web=$(probe web)
 fi
 save

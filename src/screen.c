@@ -123,8 +123,8 @@ static void row(Surface *s,int n,const char *key,const char *value)
     int scale=text_width(value,2)+text_width(key,2)>292?1:2;
     int color=!strcmp(value,"FAIL") || !strcmp(value,"NO REPLY") ||
               !strcmp(value,"ERROR") || !strcmp(value,"NO-ANSWER") ||
-              !strcmp(value,"CERT") || !strcmp(value,"CLOCK") || !strcmp(value,"TIMEOUT") ? AMBER :
-              !strcmp(value,"PASS") ? MINT : ICE;
+              !strcmp(value,"POSSIBLE") || !strcmp(value,"CERT") || !strcmp(value,"CLOCK") || !strcmp(value,"TIMEOUT") ? AMBER :
+              (!strcmp(value,"PASS") || !strcmp(value,"NONE")) ? MINT : ICE;
     text_at(s,310-text_width(value,scale),y+(scale==1?3:0),scale,color,value);
 }
 
@@ -172,7 +172,7 @@ void draw_diag(Surface *s,const Links *links,const Diagnostics *d,const Listener
             row(s,i*2+1,i?"8.8.8.8":"1.1.1.1",*d->web?x:"--");
         }
         row(s,4,"MS HTTPS",*d->web?d->web:"WAIT");
-        row(s,5,"NCSI HTTPS",*d->ncsi?d->ncsi:"WAIT");
+        row(s,5,"CAPTIVE PORTAL",*d->ncsi?d->ncsi:"WAIT");
         break;
     case CHECKS:
         row(s,0,"DHCP SERVER",d->leased?d->server:"");
