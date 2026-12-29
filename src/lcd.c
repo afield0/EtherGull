@@ -181,6 +181,17 @@ static void show_first(uint8_t orientation)
            speed, orientation);
 }
 
+static void boot_marker(const char *event)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)) return;
+    int fd = open("/dev/console", O_WRONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return;
+    dprintf(fd, "EtherGull %s at %lld.%03lds\n", event, (long long)ts.tv_sec,
+            ts.tv_nsec / 1000000L);
+    close(fd);
+}
+
 static void live(void)
 {
     int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
@@ -198,11 +209,15 @@ static void live(void)
     int64_t page_start = 0;
     int last_page = 0, last_drawn = -99;
     init_panel(0x70);
-    int initial = 1;
+    int initial = 1, first_carrier = 1;
     while (!stop) {
         Links old = links;
         read_links(&links, fd);
         Port *p = &links.ports[links.active];
+        if (first_carrier && p->state == UP) {
+            boot_marker("carrier");
+            first_carrier = 0;
+        }
         if (initial || old.active != links.active ||
             old.ports[0].state != links.ports[0].state ||
             old.ports[1].state != links.ports[1].state ||
@@ -266,6 +281,7 @@ static void live(void)
         if (initial) {
             frame = next;
             show_first(0x70);
+            boot_marker("backlight");
             initial = 0;
         } else {
             present_changes(&frame, &next, send_region);

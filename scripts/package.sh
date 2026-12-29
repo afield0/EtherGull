@@ -22,6 +22,11 @@ for key in spi0 uart8 spi1 gmac0 gmac1 panel_0 dsi0 dsi0combophy de dlcd0 vo0 lv
     case "$key" in spi1|gmac0|gmac1) expected=okay ;; *) expected=disabled ;; esac
     test "$(fdtget out/lume.dtb "$path" status)" = "$expected"
 done
+for key in gmac0_phy0 gmac1_phy1; do
+    path=$(fdtget out/lume.dtb /__symbols__ "$key")
+    test "$(fdtget -tu out/lume.dtb "$path" reset-assert-us)" = 100000
+    test "$(fdtget -tu out/lume.dtb "$path" reset-deassert-us)" = 150000
+done
 # Reserve space for ARM decompressor relocation below the DTB at 0x42000000.
 size=$(stat -c %s out/zImage)
 # XMODEM staging at 0x43100000 must end before the first vdev buffer.
@@ -29,9 +34,11 @@ size=$(stat -c %s out/zImage)
 (( $(stat -c %s out/lume.dtb) <= 0x40000 ))
 raw=$(stat -c %s build/kernel/arch/arm/boot/Image)
 (( 0x8000 + raw + size + 0x100000 < 0x2000000 ))
-mkbootimg --header_version 2 --pagesize 2048 --board sun8i_arm \
+mkbootimg --header_version 2 --pagesize 2048 --board sun8i_arm --cmdline "loglevel=4" \
     --base 0x40000000 --kernel_offset 0x8000 --dtb_offset 0x2000000 \
     --kernel out/zImage --dtb out/lume.dtb -o out/boot.img
+# Stay below the Lume's logical boot partition as well as its UBI capacity.
+(( $(stat -c %s out/boot.img) <= 19600 * 512 ))
 unpack_bootimg --boot_img out/boot.img --out build/unpacked
 cmp out/zImage build/unpacked/kernel
 cmp out/lume.dtb build/unpacked/dtb

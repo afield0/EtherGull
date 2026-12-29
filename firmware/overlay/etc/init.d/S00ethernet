@@ -19,6 +19,8 @@
         ip link set dev "$dev" up || exit 1
     done
     read -r uptime _ < /proc/uptime
-    echo "EtherGull Ethernet devices present at ${uptime}s" > /dev/kmsg
+    echo "EtherGull Ethernet devices present at ${uptime}s" > /dev/console
     exec /usr/bin/eg-network
 ) </dev/null >/run/ethernet.log 2>&1 &
+# Begin LCD initialization in parallel with PHY reset and remaining init scripts.
+/etc/init.d/S99ethergull start

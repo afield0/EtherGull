@@ -21,6 +21,10 @@ cat > "$obj/ethergull.dts" <<'DTS'
 &spi0 { status = "disabled"; };
 &uart8 { status = "disabled"; };
 &spi1 { status = "okay"; };
+/* Shared MDIO probes reset these PHYs serially. Keep the Lume's 150 ms
+ * post-reset recovery and allow 100 ms assertion on each reset line. */
+&gmac0_phy0 { reset-assert-us = <100000>; };
+&gmac1_phy1 { reset-assert-us = <100000>; };
 DTS
 cpp -nostdinc -I "$board" -I "$k/include" -I "$sdk/bsp/include" \
     -I "$sdk/bsp/configs/linux-5.10-origin" -include "$obj/include/generated/autoconf.h" \

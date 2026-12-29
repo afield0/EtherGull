@@ -2,6 +2,11 @@
 # The link screen can start while the Ethernet PHYs are still resetting.
 case "$1" in
     start)
+        # S00ethernet normally starts us early. Retry here if that launch failed.
+        if [ -r /run/ethergull.pid ]; then
+            read -r pid < /run/ethergull.pid
+            [ "$(readlink /proc/"$pid"/exe)" != /usr/bin/eg-lcd ] || exit 0
+        fi
         read -r uptime _ < /proc/uptime
         echo "EtherGull link screen starting at ${uptime}s"
         /usr/bin/eg-lcd link </dev/null >/run/ethergull.log 2>&1 &
