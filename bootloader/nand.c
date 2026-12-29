@@ -18,7 +18,11 @@ volatile u32 stage_status;
 
 #ifdef NAND_BENCH
 // Low bit selects /2, bit 1 enables 1-1-4 cache reads. No flash setting writes.
+#ifdef PERF_LAUNCH
+#define REQUEST 2u
+#else
 #define REQUEST REG(0x44012ff8)
+#endif
 #endif
 
 static int wait_clear(volatile u32 *reg, u32 mask)

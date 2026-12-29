@@ -33,7 +33,9 @@ def read_ram(command, addr, size):
     return result
 
 
-def run(command, console, code, ddr=False, block=None, stage2=False, payload=None):
+def run(command, console, code, ddr=False, block=None, stage2=False, payload=None, sweep933=False):
+    if sweep933:
+        check(payload and len(code)<=0x1bf4, "933 MHz sweep requires the SRAM chain")
     memtest = block is not None
     chain = payload is not None
     size = 8192 if ddr or chain else SIZE
@@ -88,6 +90,8 @@ def run(command, console, code, ddr=False, block=None, stage2=False, payload=Non
     # Poison the result so a previous success can never pass this run.
     staged = bytearray(original)
     staged[:len(code)] = code
+    if sweep933:
+        struct.pack_into("<I", staged, offset-8, 0)
     if stage2 or chain:
         struct.pack_into("<I", staged, offset - 4, nonce)
     if memtest:
@@ -106,6 +110,22 @@ def run(command, console, code, ddr=False, block=None, stage2=False, payload=Non
     try:
         print("RAM upload verified, executing", flush=True)
         command("exe", address)
+        if sweep933:
+            mailbox = base + offset
+            for step in range(1,129):
+                status, = struct.unpack("<I", read_ram(command, mailbox, 4))
+                check(status == (0x45470422 if step==1 else 0x45470421),
+                      f"933 MHz training or sweep failed before step {step}: {status:#x}")
+                if step==1 or (step-1)%32==0:
+                    print(f"DDR933 sweep {step//32+1}/4", flush=True)
+                struct.pack_into("<III", staged, offset-8, step, nonce, 0xa5a5a5a5)
+                with tempfile.TemporaryDirectory() as work:
+                    req = Path(work)/"request.bin"
+                    req.write_bytes(staged[offset-8:offset+4])
+                    command("write",hex(mailbox-8),str(req))
+                check(read_ram(command, mailbox-8, 12)==staged[offset-8:offset+4],
+                      "DDR sweep request mismatch")
+                command("exe", address)
         if console is None:
             output = b""
         elif memtest:
@@ -124,6 +144,11 @@ def run(command, console, code, ddr=False, block=None, stage2=False, payload=Non
             output = console.read_until(banner)
             print("UART", output, flush=True)
         after = page()
+    except RuntimeError:
+        if sweep933:
+            write(original)
+            check(page()==original, "SRAM restore failed, reset into FEL")
+        raise
     except subprocess.SubprocessError:
         if console is not None:
             print("Last UART output", console.read(128))

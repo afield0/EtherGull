@@ -2,7 +2,7 @@
 OUTPUT_ARCH(arm)
 ENTRY(fel_entry)
 MEMORY {
-    RAM (rwx) : ORIGIN = DEFINED(audit_launch) ? 0x44030000 : DEFINED(sd_launch) ? 0x44010000 : DEFINED(linux_launch) ? 0x44001000 : (DEFINED(dram_stage) ? 0x44000000 : 0x48000),
+    RAM (rwx) : ORIGIN = DEFINED(perf_launch) ? 0x44080000 : DEFINED(audit_launch) ? 0x44030000 : DEFINED(sd_launch) ? 0x44010000 : DEFINED(linux_launch) ? 0x44001000 : (DEFINED(dram_stage) ? 0x44000000 : 0x48000),
                 LENGTH = DEFINED(sd_launch) ? 16384 : DEFINED(ddr_test) ? 8192 : 4096
 }
 PHDRS {

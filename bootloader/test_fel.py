@@ -81,6 +81,48 @@ class TransferTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "wrong embedded"):
             fel.run(command, self.console, self.code, payload=b"other")
 
+    def test_sweep933(self):
+        self.original *= 2
+        self.page = bytearray(self.original)
+        payload = self.code[-16:]
+        dram = bytearray(4096)
+        fail_at = None
+        steps = []
+
+        def command(action, address, *args):
+            if address in ("0x49bf4", "0x49bfc"):
+                offset = int(address,16)-fel.BASE
+                if action=="read":
+                    Path(args[1]).write_bytes(self.page[offset:offset+int(args[0],16)])
+                else:
+                    self.page[offset:offset+12] = Path(args[0]).read_bytes()
+            elif address=="0x2002c0c":
+                Path(args[1]).write_bytes(struct.pack("<I",1))
+            elif address=="0x44000000":
+                Path(args[1]).write_bytes(dram)
+            else:
+                self.command(action,address,*args)
+                if action=="exe":
+                    step, nonce = struct.unpack_from("<II",self.page,0x1bf4)
+                    steps.append(step)
+                    status = 0x45470422 if not step else 0x45470421
+                    if step==fail_at:
+                        status = 0x40000010
+                    if step==128:
+                        status=0x45470600
+                        dram[:len(payload)]=payload
+                        struct.pack_into("<II",dram,0xbf8,nonce,0x45470500)
+                    struct.pack_into("<I",self.page,0x1bfc,status)
+        fel.run(command,None,self.code,payload=payload,sweep933=True)
+        self.assertEqual(steps,list(range(129)))
+        self.assertEqual(self.page,self.original)
+        steps.clear()
+        fail_at=34
+        with self.assertRaisesRegex(RuntimeError, "0x40000010"):
+            fel.run(command,None,self.code,payload=payload,sweep933=True)
+        self.assertEqual(steps,list(range(35)))
+        self.assertEqual(self.page,self.original)
+
     def test_boot_evidence(self):
         line = (b"EtherGull Linux entry=43100000 dtb=43000000\r\n"
                 b"[ 0.000000] Kernel command line: earlycon=uart8250,mmio32,0x02600000\n")

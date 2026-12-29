@@ -75,12 +75,17 @@ def main():
     parser.add_argument('--device', required=True)
     parser.add_argument('--tool', default='sunxi-fel')
     parser.add_argument('--sudo', action='store_true')
-    parser.add_argument('action', choices=['init', 'identify', 'backup', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench'])
+    parser.add_argument('action', choices=['init', 'init933', 'identify', 'backup', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench', 'cpu-clock', 'performance'])
     parser.add_argument('--backup', type=Path)
     parser.add_argument('--expect', choices=['sd','nand'], help='fail if selection differs')
     parser.add_argument('--console', help='optional read-only console for selection timing')
     parser.add_argument('--reference', type=Path, help='known installed boot.img to compare')
+    parser.add_argument('--workload', choices=['ram','nand','sd'])
+    parser.add_argument('--cache', action='store_true')
+    parser.add_argument('--mhz', type=int, choices=[480,720,1008])
     args = parser.parse_args()
+    if (args.action == 'cpu-clock') != (args.mhz is not None):
+        parser.error('cpu-clock and --mhz must be used together')
     if args.expect and args.action not in ('select', 'boot-selected'):
         parser.error('--expect requires select or boot-selected')
     if args.action == 'boot-selected' and (args.expect != 'sd' or not args.console):
@@ -95,6 +100,17 @@ def main():
     print(version.decode().strip(), flush=True)
     check(re.search(rb'AWUSBFEX soc=0*1922\b', version) and b'scratchpad=00068000' in version,
           'unexpected FEL ROM')
+    if args.action == 'init933':
+        import serial
+        check(args.console, 'init933 requires --console')
+        with serial.Serial(args.console, 115200, timeout=2, exclusive=True) as port:
+            try:
+                print(run(command, port, (OUT/'chain933.bin').read_bytes(),
+                          payload=(OUT/'stage2.bin').read_bytes(), sweep933=True))
+            finally:
+                if port.in_waiting:
+                    print(port.read(port.in_waiting).decode(errors='replace'))
+        return
     if args.action == 'init':
         print(run(command, None, (OUT / 'chain.bin').read_bytes(),
                   payload=(OUT / 'stage2.bin').read_bytes()))
@@ -103,6 +119,36 @@ def main():
                                  (0x44000bfc, 0xffffffff, 0x45470500)]:
         check(int.from_bytes(read_ram(command, addr, 4), 'little') & mask == expected,
               'run init in a fresh FEL session first')
+    if args.action == 'performance':
+        from performance import measure
+        measure(command, read_ram, upload, ROOT, OUT, args, check)
+        return
+    if args.action == 'cpu-clock':
+        entry = 0x44030000
+        code = (OUT/'cpu-clock.bin').read_bytes()
+        check(0 < len(code) <= 0x3bd0, 'invalid clock helper')
+        upload(command, entry, code)
+        upload(command, entry+0x3bf8, struct.pack('<II', args.mhz, 0))
+        command('exe', hex(entry))
+        status, = struct.unpack('<I', read_ram(command, entry+0x3bfc, 4))
+        print('Clock preflight:', *(hex(x) for x in struct.unpack(
+            '<7I', read_ram(command, entry+0x3bd0, 28))))
+        pll, = struct.unpack('<I', read_ram(command, 0x02002340, 4))
+        source, _, divider = struct.unpack('<III', read_ram(command, 0x08140018, 12))
+        print(f'Clock status {status:#x} PLL {pll:#x} source {source:#x} divider {divider:#x}')
+        check(status == 0x45470d00 and source == 0x03000000 and divider == 13
+              and pll == 0xb8000000 | ((args.mhz//24)<<8), 'CPU clock change failed')
+        probe = (OUT/'clock-probe.bin').read_bytes()
+        check(0 < len(probe) <= 0xf00, 'invalid counter probe')
+        upload(command, 0x44050000, probe)
+        upload(command, 0x44050f00, bytes(24))
+        command('exe', '0x44050000')
+        freq, ticks, cycles = struct.unpack('<III', read_ram(command, 0x44050f0c, 12))
+        check(freq in (0, 24000000) and ticks and cycles, 'unexpected counter state')
+        measured = cycles*24/ticks
+        print(f'CPU PLL configured for {args.mhz} MHz, measured {measured:.2f} MHz')
+        check(abs(measured-args.mhz) < 2, 'measured CPU clock outside tolerance')
+        return
     if args.action == 'nand-bench':
         from nand_timing import benchmark
         benchmark(command, read_ram, upload, OUT, args.reference, args.console, check)

@@ -214,6 +214,10 @@ class ImageTests(unittest.TestCase):
     def test_chain(self):
         self.exercise_ddr("chain.bin")
 
+    @unittest.skipUnless(emulate, "make emulate requires Python unicorn")
+    def test_chain933(self):
+        self.exercise_ddr("chain933.bin")
+
     def exercise_ddr(self, name):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_MEM_READ
         from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP
@@ -248,6 +252,8 @@ class ImageTests(unittest.TestCase):
 
                 def respond(cpu, access, addr, size, val, data):
                     word = int.from_bytes(cpu.mem_read(addr, 4), "little")
+                    if addr == 0x3130000 and not word & 0x80000000:
+                        put(addr, word & ~0x10000000)
                     if (addr == 0x3130000 and failure != 2 and word & 0xa0000000 == 0xa0000000
                             and (failure != "retry" or word & 0x08000000)):
                         put(addr, word | 0x10000000)
@@ -264,15 +270,33 @@ class ImageTests(unittest.TestCase):
                         cpu.hook_add(UC_HOOK_MEM_READ, respond, begin=reg, end=reg+3)
                 cpu.reg_write(UC_ARM_REG_LR, 0x4a000)
                 cpu.reg_write(UC_ARM_REG_SP, 0x68000)
-                cpu.emu_start(0x48000, 0x4a000, count=15000000)
+                cpu.emu_start(0x48000, 0x4a000, count=40000000)
+                if name=="chain933.bin" and failure in (0, "retry"):
+                    self.assertEqual(cpu.mem_read(0x49bfc,4),struct.pack("<I",0x45470422))
+                    self.assertEqual(tx.count(b"DDR3 address test OK"),2)
+                    for addr, value in ((0x3130004,0x600004d0),(0x313001c,0x88000000),
+                                        (0x3120100,0x0e181f12),(0x3120064,0x003800a4)):
+                        self.assertEqual(cpu.mem_read(addr,4),struct.pack("<I",value))
+                    def block(step, status):
+                        put(0x49bf4,step)
+                        cpu.reg_write(UC_ARM_REG_LR,0x4a000)
+                        cpu.emu_start(0x48000,0x4a000,count=30000000)
+                        self.assertEqual(cpu.mem_read(0x49bfc,4),struct.pack("<I",status))
+                    block(129,0x45470420)
+                    block(1,0x45470421)
+                    block(33,0x45470421)
+                    put(0x40000100,0)
+                    block(33,0x40000100)
+                    block(96,0x45470421)
+                    block(128,0x45470600)
                 self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), 0x4a000)
                 self.assertEqual(cpu.reg_read(UC_ARM_REG_SP), 0x68000)
                 self.assertEqual(cpu.mem_read(0x070901f4, 4), struct.pack("<I", (rtc & ~0xff1) | 0xb4))
-                self.assertEqual(tx.count(b"DDR PLL timeout"), {2: 2, "retry": 1}.get(failure, 0))
+                self.assertEqual(tx.count(b"DDR PLL timeout"), {2: 2, "retry": 2 if name=="chain933.bin" else 1}.get(failure, 0))
                 if failure == "retry":
                     failure = 0
                 status = 0x45470400 | failure
-                if name == "chain.bin" and not failure:
+                if name in ("chain.bin","chain933.bin") and not failure:
                     status = 0x45470600
                     payload = (Path(directory) / "stage2.bin").read_bytes()
                     self.assertTrue(code.endswith(payload))

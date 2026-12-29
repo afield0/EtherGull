@@ -91,6 +91,80 @@ Bench Lume, W25N02KV, 2026-12-29. Each row is one pass. All four USB readbacks m
 
 The benchmark selects the 24 MHz oscillator with a divisor of one or two. Quad output uses opcode `0x6b` with a single-lane command, column and dummy byte, followed by 64 bytes on four lanes. ID, feature, page-to-cache and bad-block marker reads remain single-lane. It refuses quad reads if WP-E is set and never changes protection or ECC. The standard loader retains single-lane reads. At 24 MHz quad, checking and unpacking consumed about 61% of total time.
 
+### CPU PLL experiment in FEL
+
+The Lume's factory U-Boot log reports 1,008 MHz. The ROM left the CPU at 480 MHz in the tested USB session. The separate `cpu-clock` action changes the running CPU clock until reset. The regular boot images keep their existing clock behavior.
+
+Start a fresh FEL session without a card. Use the same helper binary throughout. Reset into FEL before using `audit` or replacing the helper at the same address. Replacing live code in an earlier session left USB unresponsive.
+
+```sh
+make -C bootloader test-cpu-clock test-nand-bench REFERENCE="$REFERENCE"
+python3 -B bootloader/install.py --device "$DEVICE" init
+for mhz in 480 720 1008; do
+    python3 -B bootloader/install.py --device "$DEVICE" cpu-clock --mhz "$mhz" || break
+done
+```
+
+Check that all three measurements passed before repeating the NAND benchmark above. Use `cpu-clock --mhz 480` to return to the original rate. The counter probe measures core cycles against the 24 MHz physical timer. The bench readings were 480.00, 720.00 and 1008.00 MHz.
+
+The helper checks the cluster source and divider at `0x08140018` and `0x08140020`, the PLL at `0x02002340` and the PB13 regulator pin. It requires an undriven pin without pulls and leaves the supply and dividers alone. The actual rail voltage was not measured. The helper switches to the oscillator, requests a PLL multiplier update and checks for stable lock before reconnecting the CPU. A lock timeout triggers an attempt to restore the prior multiplier. If both attempts fail, the CPU stays on the oscillator pending reset. These failure cases were tested in simulation.
+
+| SPI clock | Data lanes | Total at 480 MHz | Total at 1,008 MHz |
+| --- | ---: | ---: | ---: |
+| 12 MHz | 1 | 13.943 s | 12.925 s |
+| 12 MHz | 4 | 9.260 s | 8.239 s |
+| 24 MHz | 1 | 10.485 s | 9.436 s |
+| 24 MHz | 4 | 8.146 s | 7.096 s |
+
+At 1,008 MHz the 24 MHz quad pass spent 0.336 s scanning, 2.528 s reading and 4.232 s checking and unpacking. These are single-pass timings using the same RAM benchmark. They exclude Linux startup.
+
+### RAM, caching and media benchmarks
+
+These opt-in experiments use a USB-powered Lume in FEL. They overwrite scratch RAM and leave both storage devices unchanged. Use the installed Android image as `REFERENCE` and build with Unicorn on the Python path.
+
+```sh
+make -C bootloader emulate test-cpu-clock test-performance REFERENCE="$REFERENCE"
+```
+
+Start with a fresh FEL reset and the card removed. For the original DDR profile run `init`. For the 933 MHz experiment use `init933 --console /dev/ttyUSB0` instead. This second option overwrites **all 128 MiB of DRAM**. Reset between profiles. Run the clock checks above to match the CPU speed across experiments. The following commands assume a prepared session.
+
+```sh
+lume_benchmark() {
+    python3 -B bootloader/install.py --device "$DEVICE" performance \
+        --console /dev/ttyUSB0 --reference "$REFERENCE" --workload "$@"
+}
+lume_benchmark ram
+lume_benchmark ram --cache
+lume_benchmark nand
+lume_benchmark nand --cache
+# Insert the development card without a reset before the last two commands.
+lume_benchmark sd
+lume_benchmark sd --cache
+```
+
+The helper uses the 24 MHz physical timer. The 8 MiB test measures sequential word writes, a sum of the source words and a copy between distinct windows. Rates count payload bytes once. The CPU checks every copied word and the host samples three 4 KiB regions after returning to FEL. Media timings include cache setup and shutdown and exclude the subsequent full USB comparison of the staged DTB and kernel. The NAND test reads the pinned Android image directly using quad output at 24 MHz. The SD test requires the combined selector to choose the EG01 card image.
+
+With `--cache`, the Cortex-A7 gets temporary identity mappings for DDR and the PIO registers. The translation table is uncached and peripheral regions are execute-never Device memory. Unused sections fault. The helper invalidates caches before use, cleans and invalidates them before disabling translation, and restores the ROM control registers. Only use on the single active FEL core without DMA. The production boot paths still run uncached.
+
+| DDR profile | Data cache | Write MiB/s | Read MiB/s | Copy MiB/s | Quad NAND | SD |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 480 MHz | Off | 295.74 | 21.03 | 11.84 | 6.986 s | 7.370 s |
+| 480 MHz | On | 640.57 | 1010.55 | 561.15 | 1.761 s | 2.169 s |
+| 933 MHz | Off | 295.74 | 29.79 | 15.89 | 5.505 s | Pending |
+| 933 MHz | On | 640.58 | 904.00 | 655.18 | 1.757 s | Pending |
+
+The CPU ran at 1,008 MHz. The table shows the first successful run of each combination on the same Lume with the same benchmark binary. The 933 MHz cached read rate ranged from 904.00 to 904.10 MiB/s over five runs. The corresponding copy rates ranged from 653.21 to 655.44 MiB/s. A separate USB readback of the last cached copy verified all 8 MiB after cache shutdown. Kernel decompression, Linux startup and the display are outside the measurements.
+
+The faster DDR profile reduced uncached NAND loading by 1.48 seconds. With caching enabled it saved only 4 milliseconds in this pair of measurements. At 933 MHz the cached NAND pass spent 1.627 seconds scanning and reading, and 0.130 seconds checking and unpacking. A repeat cached load at 933 MHz took 1.758 seconds. All NAND runs matched the entire staged kernel and device tree over USB.
+
+### Two-stage DDR3 initialization
+
+The separate `chain933.bin` trains at 480 MHz, checks sparse addresses, then reinitializes the controller and PHY from SRAM. The high profile uses a fractional PLL multiplier of 77.75 and a mux divisor of one. The board-specific refresh, timing, mode registers, delay taps and training settings change together. The nominal clock follows from the register configuration. This experiment does not measure the DDR pins or sweep reference voltages.
+
+The host requests four sweeps of 32 blocks of 4 MiB each. Each address-derived fill spans all memory before verification. The second fill inverts the first. Only the final successful comparison allows the embedded DRAM execution probe to run. On a mismatch, the helper reports the first failing address. Reset into FEL after a failed test. The 480 MHz initializer remains available independently.
+
+On 2026-12-29 the physical board passed both 128 MiB patterns at the nominal 933 MHz setting. It ran the embedded stage from DDR, returned the expected nonce and reached FEL with status `0x45470600`. The CPU later read back `0x600004d0` from the DDR PLL factor register and `0x80000000` from the clock multiplexer. This is a single-board bench result. Long-term stability and temperature margins are untested.
+
 ## Cold-start investigation
 
 The original sector-16 build reached Linux after a software restart. After power removal, the USB-powered trace ended at `DDR3 start`, `bus`, `pll` in `build/cold-1798568439.log`. This locates the last observed execution before DDR training. It does not establish a power supply problem or confirm a PLL timeout.
@@ -244,7 +318,7 @@ This verifies fetching instructions, using a stack and returning from DRAM. FEL 
 
 **DDR3 initialization and sparse read-back passed on three separate FEL resets of the bench Lume.** After a fresh FEL reset the revised 4 KiB transfer sequence returned status `0x45470400`, restored both SRAM pages and verified all 27 DDR3 words over USB. The controller reported normal mode and neither byte lane reported an error. The 480 MHz rate is the target of the clock configuration. It has not been measured externally.
 
-The independent `ddr.bin` targets the Lume's single-rank 128 MiB x16 DDR3 with a 480 MHz starting profile. The factory boot log reports the final 933 MHz rate and geometry `0x30da`. Timing, pin routing and calibration settings were inferred from black-box MMIO observations of the local factory backup in an offline emulator, the board configuration and Linux clock definitions. The build does not link a factory library. The profile is board-specific and has no fast clock transition or automatic margin sweep.
+The independent `ddr.bin` targets the Lume's single-rank 128 MiB x16 DDR3 with a 480 MHz starting profile. The factory boot log reports the final 933 MHz rate and geometry `0x30da`. Timing, pin routing and calibration settings were inferred from black-box MMIO observations of the local factory backup in an offline emulator, the board configuration and Linux clock definitions. The build does not link a factory library. The default initializer stops at this profile. The optional two-stage experiment above has a separate SRAM image.
 
 Use a fresh FEL reset and the prerequisites below. **Never run this under U-Boot or with live DRAM contents.** This test reconfigures clocks, pads and the memory controller and overwrites DDR test locations. To run the bench test with the current USB address substituted, use
 

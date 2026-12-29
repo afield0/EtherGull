@@ -36,7 +36,7 @@ test: verify
 	$(PYTHON) -B test_fel.py
 
 .PHONY: emulate
-emulate: verify
+emulate: verify ddr933
 	$(PYTHON) -B test_image.py $(OUT) $(NM) $(OBJCOPY) --emulate
 	$(PYTHON) -B test_fel.py
 
@@ -210,3 +210,36 @@ nand-bench: compatibility
 .PHONY: test-nand-bench
 test-nand-bench: nand-bench
 	$(PYTHON) -B test_nand_bench.py $(OUT) $(NM)
+
+.PHONY: cpu-clock
+cpu-clock: $(OUT)/cpu-clock.bin $(OUT)/clock-probe.bin
+$(OUT)/clock-probe.bin: clock_probe.S Makefile | $(OUT)
+	$(CC) $(ARCH) -c $< -o $(OUT)/clock-probe.o
+	$(OBJCOPY) -O binary -j .text $(OUT)/clock-probe.o $@
+$(OUT)/cpu-clock.bin: fel.S cpu_clock.c fel.ld Makefile | $(OUT)
+	$(CC) $(CFLAGS) -nostdlib -static -Wl,--build-id=none,--defsym,audit_launch=1,--defsym,sd_launch=1,-T,fel.ld \
+	    fel.S cpu_clock.c -o $(OUT)/cpu-clock.elf
+	$(OBJCOPY) -O binary $(OUT)/cpu-clock.elf $@
+
+.PHONY: test-cpu-clock
+test-cpu-clock: cpu-clock
+	$(PYTHON) -B test_cpu_clock.py $(OUT)/cpu-clock.bin
+
+.PHONY: performance
+performance: compatibility
+	$(CC) $(DIRECT_FLAGS) -DNAND_BOOT -DNAND_BENCH -DPERF_LAUNCH -DPINNED_ANDROID -I$(OUT) \
+	    -Wl,--defsym,perf_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
+	    fel.S performance.c cache.S uart.c sd.c selection.c compat.c nand.c -o $(OUT)/performance.elf
+	$(OBJCOPY) -O binary $(OUT)/performance.elf $(OUT)/performance.bin
+
+.PHONY: ddr933
+ddr933: $(OUT)/chain933.bin
+$(OUT)/chain933.bin: fel.S ddr.c chain.c uart.c uart.h fel.ld Makefile $(OUT)/stage2.bin
+	$(CC) $(CFLAGS) -DCHAIN -DDDR933 -Wa,-I$(OUT) -nostdlib -static \
+	    -Wl,--build-id=none,--defsym,ddr_test=1,-T,fel.ld \
+	    fel.S ddr.c chain.c uart.c -o $(OUT)/chain933.elf
+	$(OBJCOPY) -O binary $(OUT)/chain933.elf $@
+
+.PHONY: test-performance
+test-performance: performance
+	$(PYTHON) -B test_performance.py $(OUT) $(NM)

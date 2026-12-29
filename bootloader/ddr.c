@@ -75,29 +75,32 @@ static int lock_ddr(void)
     return 0;
 }
 
-static int clocks(void)
+static int clocks(int fast)
 {
-    // Require the ROM's locked peripheral PLL and untouched DRAMC reset.
-    if ((REG(GATE) & 0x10001) != 1 || (REG(0x020020a0) & 0x98000000) != 0x98000000)
-        return 0;
-    // The Lume factory MMIO trace writes these RTC fields before DDR.
-    // Cold power-up cannot rely on settings surviving from an earlier boot.
-    uart_puts("rtc before");
-    trace_word(REG(RTC_CFG));
-    update(RTC_CFG, 0xff1, 0xb0);
-    settle();
-    update(0x03000160, 2, 0); // external ZQ reference
-    REG(0x03000188) = 0x19220000;
-    update(0x07010254, 0, 1);
-    settle();
-    update(RTC_CFG, 0, 1u<<2);
-    settle();
-    uart_puts(" after");
-    trace_word(REG(RTC_CFG));
-    uart_puts("\r\nbus\r\n");
+    if (!fast) {
+        // Require the ROM's locked peripheral PLL and untouched DRAMC reset.
+        if ((REG(GATE) & 0x10001) != 1 || (REG(0x020020a0) & 0x98000000) != 0x98000000)
+            return 0;
+        // The Lume factory MMIO trace writes these RTC fields before DDR.
+        // Cold power-up cannot rely on settings surviving from an earlier boot.
+        uart_puts("rtc before");
+        trace_word(REG(RTC_CFG));
+        update(RTC_CFG, 0xff1, 0xb0);
+        settle();
+        update(0x03000160, 2, 0); // external ZQ reference
+        REG(0x03000188) = 0x19220000;
+        update(0x07010254, 0, 1);
+        settle();
+        update(RTC_CFG, 0, 1u<<2);
+        settle();
+        uart_puts(" after");
+        trace_word(REG(RTC_CFG));
+        uart_puts("\r\nbus\r\n");
+    } else if (REG(GATE)!=0x10001) return 0;
     update(BUS, 0x80000000, 0x08000000);
     update(BUS, 0x40000000, 0x08000000);
     update(GATE, 1, 0);
+    if (fast) update(GATE, 1u<<16, 0);
     settle();
     update(BUS, 0x0700001f, 0x09000000); // PERI0 480 MHz
     update(GATE, 0, 0x10000);
@@ -118,19 +121,20 @@ static int clocks(void)
     update(P(0x30), 0, 2);
     update(P(0x202c), 0, 2);
     update(P(0x30), 0, 0x10000);
-    // Integer PLL, 24 MHz * 80. Divide by two before the PHY.
-    update(P(4), 0x7ffffff0, 80 << 4);
+    // DDR3 clock = 24 MHz * (N + fraction) / mux divisor / 2.
+    // 480 MHz uses 80 / 2, 933 MHz uses 77.75 / 1.
+    update(P(4), 0x7ffffff0, fast ? 0x600004d0 : 80 << 4);
     update(P(0x14), 0xa7ff0000, 0xa7000000);
     update(P(0x14), 0, 1);
     uart_puts("locking\r\n");
     if (!lock_ddr())
         return 0;
-    update(P(0x1c), 0x307, 0x88000001);
+    update(P(0x1c), 0x307, fast ? 0x88000000 : 0x88000001);
     settle();
     return 1;
 }
 
-static const u32 mode[] = {0x1940, 0x42, 8, 0};
+static const u32 modes[][4] = {{0x1940, 0x42, 8, 0}, {0x1f14, 0x42, 0x20, 0}};
 
 static int commit(void)
 {
@@ -138,19 +142,24 @@ static int commit(void)
     return wait_for(C(0x324), 1, 1);
 }
 
-static int controller(void)
+static int controller(int fast)
 {
+    const u32 *mode=modes[fast];
     // ADDRMAP0..8, ten column bits, three bank bits and thirteen row bits.
     static const u32 map[] = {
         0x1f1f, 0x70707, 0, 0x1f000000, 0x1f1f,
         0x06060606, 0x06060606, 0x606, 0x3f3f
     };
-    // 480 MHz controller profile. DRAMTMG7 is reserved for this type.
-    static const u32 timing[] = {
+    // 480 and 933 MHz controller profiles. DRAMTMG7 is reserved for this type.
+    static const u32 timing[][15] = {{
         0x090c100a, 0x2020d, 0x03040407, 0x400c, 0x04020304,
         0x03030302, 0x02020004, 0, 0x04041002, 0x20208,
         0xe0c05, 0x440c021c, 8, 0x0a100002, 4
-    };
+    }, {
+        0x0e181f12, 0x40419, 0x0507050b, 0x400c, 0x07020507,
+        0x05050504, 0x02020006, 0, 0x04041005, 0x20208,
+        0xe0c05, 0x440c021c, 8, 0x0a100002, 4
+    }};
     update(COM+0x500, 0xf0, 0x02000030);
     REG(COM+12) = 0x8000;
     update(C(0x250), 0xff0c, 0x300c);
@@ -173,16 +182,16 @@ static int controller(void)
             continue;
         u32 b = CTL + bank * 0x1000;
         REG(b+0x240) = 0x06000400;
-        for (u32 i = 0; i < COUNT(timing); ++i)
+        for (u32 i = 0; i < COUNT(timing[0]); ++i)
             if (i != 7)
-                REG(b+0x100+4*i) = timing[i];
+                REG(b+0x100+4*i) = timing[fast][i];
         REG(b+0xdc) = (mode[0] << 16) | mode[1];
         REG(b+0xe0) = mode[2] << 16;
         update(b+0xf4, 0xfff, 0xccf);
-        REG(b+0x190) = 0x02868401;
+        REG(b+0x190) = fast ? 0x028b8404 : 0x02868401;
         REG(b+0x194) = 0x100202;
-        REG(b+0x1b4) = 0x601;
-        REG(b+0x64) = 0x1d0054;
+        REG(b+0x1b4) = fast ? 0xb04 : 0x601;
+        REG(b+0x64) = fast ? 0x3800a4 : 0x1d0054;
         update(b+0x180, 0, 0xc0000000);
     }
     update(C(0x1a0), 0xff, 0xc0000003);
@@ -201,7 +210,7 @@ static void latch(void)
     settle();
 }
 
-static void pads(void)
+static void pads(int fast)
 {
     // Lume's address/command pin permutation and per-bit receive/transmit taps.
     static const u32 pins[] = {0x0304060c, 0x07010002, 0x090a0b08, 0x0f0e0d05,
@@ -240,7 +249,7 @@ static void pads(void)
             update(pad+4, 0x700ff00, lane < 2 ? 0x4400 : 0);
         }
         update(ca+0x24, 0x1f31, 0);
-        update(ca+0x20, 0x7f00, 0x1800);
+        update(ca+0x20, 0x7f00, fast ? 0x1e00 : 0x1800);
     }
     REG(P(0xb0)) = 0x3210;
     REG(P(0x54)) = 15;
@@ -248,11 +257,11 @@ static void pads(void)
         u32 b = P(0x4000+lane*0x1000);
         for (u32 i = 0; i < 6; ++i)
             REG(b+0x60+i*4+(i>=3 ? 4 : 0)) = taps[lane][i];
-        update(b+0x40, 0x1ff, 0xa0);
+        update(b+0x40, 0x1ff, fast ? 0x98 : 0xa0);
         update(b+0x44, 0x1ff, 0x94);
         REG(b+0x48) = 0;
-        update(b+0x4c, 0x3f, 0x13);
-        update(b+0x50, 0x3f, 0x13);
+        update(b+0x4c, 0x3f, fast ? 0x1c : 0x13);
+        update(b+0x50, 0x3f, fast ? 0x1c : 0x13);
     }
     latch();
     update(P(0x202c), 0, 0x20);
@@ -262,8 +271,9 @@ static void pads(void)
     REG(P(0x20)) = 0x1ff6f70;
 }
 
-static int start_dfi(void)
+static int start_dfi(int fast)
 {
+    const u32 *mode=modes[fast];
     REG(C(0x320)) = 0;
     REG(C(0x1b0)) = 1;
     REG(C(0x1b0)) = 0x21;
@@ -281,7 +291,7 @@ static int start_dfi(void)
     REG(C(0x1b0)) = 0;
     if (!commit())
         return 0;
-    for (u32 i = 0; i < COUNT(mode); ++i) {
+    for (u32 i = 0; i < COUNT(modes[0]); ++i) {
         if (!wait_for(C(0x18), 1, 0))
             return 0;
         REG(C(0x14)) = mode[i];
@@ -296,21 +306,22 @@ static int start_dfi(void)
     return commit();
 }
 
-static int train(void)
+static int train(int fast)
 {
+    const u32 *mode=modes[fast];
     update(P(0x20), 0, 0x1000);
     for (u32 i = 0; i < 4; ++i)
         update(P(0x4028+i*0x1000), 0x1f3fff, 0x50100);
     update(P(0xc4), 0, 4);
     u32 b = P(0x1000);
     update(b+0x30, 15, 0x10001);
-    for (u32 i = 0; i < COUNT(mode); ++i)
+    for (u32 i = 0; i < COUNT(modes[0]); ++i)
         update(b+0x1c+4*i, 0xffff, mode[i]);
-    update(b+0x48, 0, 0x4000000);
+    update(b+0x48, 0, fast ? 0x7000000 : 0x4000000);
     update(b+0x4c, 0xffff, 0xc04);
     update(b+0x54, 0xff000000, 0x4000000);
-    update(b+0x64, 0xff, 5);
-    update(b+0x7c, 0x3f00, 0x600);
+    update(b+0x64, 0xff, fast ? 8 : 5);
+    update(b+0x7c, 0x3f00, fast ? 0xb00 : 0x600);
     update(b+0x3c, 0x221fffff, 0x221f2e40);
     update(b+0x80, 0xffff0000, 0x320000);
     update(P(0x80), 0, 1);
@@ -359,27 +370,27 @@ static int memory(void)
     return 1;
 }
 
-void stage1(void)
+static void initialize(int fast)
 {
     stage_status = 0x45470401;
-    if (uart_init() || uart_puts("DDR3 start\r\n"))
+    if (!fast && (uart_init() || uart_puts("DDR3 start\r\n")))
         return;
     stage_status = 0x45470402;
-    if (!clocks())
+    if (!clocks(fast))
         return;
     uart_puts("controller\r\n");
     stage_status = 0x45470403;
-    if (!controller())
+    if (!controller(fast))
         return;
     uart_puts("pads\r\n");
-    pads();
+    pads(fast);
     uart_puts("dfi\r\n");
     stage_status = 0x45470404;
-    if (!start_dfi())
+    if (!start_dfi(fast))
         return;
     uart_puts("train\r\n");
     stage_status = 0x45470405;
-    if (!train())
+    if (!train(fast))
         return;
     update(0x03606014, 0, 0x80000000);
     settle();
@@ -389,4 +400,41 @@ void stage1(void)
         return;
     stage_status = 0x45470400;
     uart_puts("DDR3 address test OK\r\n");
+}
+
+
+void stage1(void)
+{
+#ifdef DDR933
+    // Four sweeps of 32 blocks. Every fill finishes before any readback.
+    // Only invoke from SRAM immediately after the two-stage retraining.
+    u32 step=REG(0x49bf4);
+    if (step) {
+        stage_status=0x45470420;
+        if (step>128 || REG(GATE)!=0x10001 || (REG(C(4))&7)!=1 ||
+            (REG(P(4))&0x7ffffff0)!=0x600004d0 || (REG(P(0x1c))&0x307) ||
+            (REG(P(0x1040))&3)) return;
+        --step;
+        u32 first=0x40000000+((step&31)<<22);
+        u32 salt=step<64 ? 0x555aaaa5 : 0xaaa5555a;
+        for (u32 addr=first; addr<first+0x400000; addr+=4) {
+            u32 val=((addr>>2)*0x9e3779b1u)^salt;
+            if (!(step&32)) REG(addr)=val;
+            else if (REG(addr)!=val) {
+                stage_status=addr;
+                return;
+            }
+        }
+        // Only the final successful readback may launch the embedded stage.
+        stage_status=step==127 ? 0x45470400 : 0x45470421;
+        return;
+    }
+#endif
+    initialize(0);
+#ifdef DDR933
+    if (stage_status!=0x45470400) return;
+    uart_puts("DDR3 933 MHz\r\n");
+    initialize(1);
+    if (stage_status==0x45470400) stage_status=0x45470422;
+#endif
 }
