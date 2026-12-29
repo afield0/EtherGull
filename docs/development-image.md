@@ -4,29 +4,47 @@ The independent build creates `out/boot.img` for testing with an existing Lume b
 
 ## NAND installation
 
+### Active image and boot timing
+
+The installed Active payload is 9,144,320 bytes, SHA-256 `8bf81d3c92292679943d36ed64db7b301a52c31a3ac1db782858a09cb2b1aad9`. The LCD service now starts alongside the Ethernet module and checks its PID before starting again. The boot header appends `loglevel=4` to reduce console traffic. Both PHYs use 100 ms reset assertion with 150 ms recovery. SPI1 stays at 1 MHz.
+
+The Android image booted from RAM through U-Boot before installation. Its first HTTP portal request timed out and the repeat returned NONE. After restaging by XMODEM at 115200, U-Boot verified the previous volume CRC32 (`d7ce5553`) and incoming payload CRC32 (`6f58af2a`). Only the named UBI volume `boot` was updated with `ubi write`. The readback matched all 9,144,320 bytes using `cmp.b`. Full volume CRC32 was `33b0e723`, including erased padding. Corruption and update flags were both zero. The factory boot stages and environment were retained.
+
+Host timestamps below are seconds from receipt of the first Boot0 banner. The passive link marker came from the kernel. The Active marker came from the application's first carrier observation. Backlight marks the GPIO operation after the initial frame transfer. These software restarts do not measure cold power-on or optical response.
+
+| USB-C run | App launch | Backlight | Gigabit link |
+| --- | ---: | ---: | ---: |
+| Earlier passive baseline | 5.516 | — | 12.068 |
+| Active, reset from U-Boot | 4.406 | 5.954 | 8.846 |
+| Active, Linux restart | 4.409 | 5.958 | 8.859 |
+
+Both NAND runs selected Active without a card. Each launched one LCD process from the tested binary, negotiated 1000 Mb/s full duplex on eth1, obtained DHCPv4 and DHCPv6 leases and reported zero loss to both public targets, portal NONE and HTTPS PASS. The gateway ignored ping and DNS returned NO-PTR. LLDP and CDP advertisements were received. The local logs are `build/baseline-boot.log`, `build/opt-ram.log` and `build/active-nand-{1,2}.log`.
+
+### Original passive installation
+
 On 2026-12-28 the Lume booted EtherGull twice from SPI NAND on USB-C power. Both were software restarts with unattended autoboot. Serial captures are local in `build/nand-first.log` and `build/nand-second.log`. The link screen launched at 1.45 s of kernel uptime on both runs. This excludes bootloader time and does not measure the first visible frame. Linux 5.10.198-ethergull mounted its embedded rootfs and no persistent filesystems. The LCD process matched the built executable, eth1 negotiated 1000 Mb/s full duplex and live CDP data reached the application.
 
 The user timed startup from power application at approximately **12 s to the first visible screen** and **16 s to Ethernet status**. The roughly 4 s gap includes the time until the application displays status. The user subsequently reported significantly faster startup on USB-C than on PoE. A timed USB-C cold start is still needed for comparison.
 
-### What changed
+#### Original installation details
 
 Only the dynamic UBI volume named `boot` was updated. On this unit it is `/dev/ubi0_4`, 80 usable eraseblocks of 126,976 bytes each. Factory Linux staged the payload in tmpfs over USB ADB. After checking the volume identity, capacity, health and SHA-256 of both the existing volume and staged file, the installer used `ubiupdatevol /dev/ubi0_4 /tmp/egbackup/ethergull.img` and `sync`. The corruption flag and update marker were both zero after writing. The complete readback matched the payload padded with 0xff to the volume size. Boot0, U-Boot, its environment and the factory rootfs were retained.
 
 | Data | Bytes | SHA-256 |
 | --- | ---: | --- |
 | Factory boot volume | 10,158,080 | `7471c5c8d80b26ac990d672492a02acf55d3f2a859b563b7270885202183f547` |
-| Installed boot.img | 8,470,528 | `7cdc9332a67c9a73f6129416f7f5a11f17b8747c3eeaa4f3d66d360af9ce73d6` |
-| Installed volume | 10,158,080 | `4e731df6c892a3f8939e2b9236152a5810a64c8bc301b4a33d57d239360c601c` |
+| Passive boot.img | 8,470,528 | `7cdc9332a67c9a73f6129416f7f5a11f17b8747c3eeaa4f3d66d360af9ce73d6` |
+| Passive volume | 10,158,080 | `4e731df6c892a3f8939e2b9236152a5810a64c8bc301b4a33d57d239360c601c` |
 
 ### Recovery
 
-Keep the private, Git-ignored `recovery/nand-lume-<serial>/` directory outside build cleanups. It contains the original `ubi0_4.bin`, both environment volumes, MTD data from boot0, uboot and boot_param, and the installed build under `installed/`. Run `sha256sum -c SHA256SUMS` inside each directory. These files cover boot recovery only.
+Keep the private, Git-ignored `recovery/nand-lume-<serial>/` directory outside build cleanups. It contains the original `ubi0_4.bin`, both environment volumes, MTD data from boot0, uboot and boot_param, the passive build under `installed/` and the Active build under `active-8bf81d3c/`. Run `sha256sum -c SHA256SUMS` inside each directory. These files cover boot recovery only.
 
 The installed kernel deliberately disables MTD and SPI0. For development, interrupt U-Boot and use the RAM staging procedure below. Factory ADB is unavailable in EtherGull. Restoring the factory payload requires a NAND-capable recovery environment. From recovery Linux, verify this board and layout again, confirm that boot is unmounted, stage the verified original `ubi0_4.bin` in RAM and use `ubiupdatevol` on the named boot volume. Verify the full volume hash against the factory row before restarting. Never write the volume backup directly to raw MTD. Restoration has not been tested.
 
 ## Technician setup
 
-The latest `out/boot.img` is the Active-default candidate. The NAND installation above describes the earlier passive baseline. The candidate and the running RAM application share the same LCD executable. Development testing used the existing IPv4 lease and ran the probes and DHCPv6 client in RAM. The new boot sequence and physical card handling still need bench verification.
+The installed image defaults to Active. The no-card path passed on the bench. Profile parsing was tested under ARM emulation. Physical card handling still needs bench verification.
 
 1. For normal use, boot without a card. Active chooses one connected port, preferring eth1 when both are up at selection time. Use one cable for an unambiguous result. Moving the cable starts a fresh lease on the next connected port.
 2. To change modes, copy [ethergull.ini](../firmware/ethergull.ini) to the root of the first FAT32 partition. Edit it as plain text, insert it before power-up and reboot. No hot reload. The card is mounted read-only and unmounted after parsing.
@@ -57,10 +75,10 @@ Use one setting per line with no section header. Include mode. The defaults for 
 
 With an IPv4 lease, Active and Development repeat these checks about once a minute. Each ping row reports the average round trip of the replies, with packet loss below it. The targets are Cloudflare (1.1.1.1) and Google (8.8.8.8). No ICMP reply alone does not establish an outage.
 
-- **MS HTTPS** checks https://www.microsoft.com/robots.txt for status 200 and the Microsoft robots file header. A changed header can produce CONTENT.
-- **NCSI HTTPS** tries https://www.msftconnecttest.com/connecttest.txt with status 200 and the exact Microsoft Connect Test body. [Microsoft documents the Windows probe over HTTP](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions). Its hostname presented a mismatched certificate on the bench. A CERT here alongside an MS HTTPS pass indicates a problem specific to that test.
-- Both checks require a trusted certificate and matching hostname. They reject redirects and never downgrade to HTTP. CLOCK means the clock still appears unset after a bounded NTP attempt against time.cloudflare.com and time.google.com. TIMEOUT, DNS, CONNECT, TLS, CERT, REDIRECT and CONTENT report distinct failure stages. Results expire after 100 seconds or an address change.
-- The live USB-powered board passed both ping targets and MS HTTPS, with CERT for NCSI HTTPS. The built image itself still needs a boot test.
+- **MS HTTPS** requires a trusted certificate, matching hostname and HTTP 200 from https://www.microsoft.com/robots.txt. The test ignores file formatting. CLOCK means the clock still appears unset after a bounded NTP attempt against time.cloudflare.com and time.google.com.
+- **CAPTIVE PORTAL** independently requests `http://www.msftconnecttest.com/connecttest.txt` using [Microsoft’s HTTP probe](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions). Only status 200 with the exact body `Microsoft Connect Test` gives NONE. A redirect, HTTP 511 or a different body with status 200 gives POSSIBLE. The test never follows the redirect or submits credentials. An expected response only rules out interception of this particular request.
+- DNS, TIMEOUT, CONNECT and other request errors leave the portal question unresolved. The HTTP probe works even when HTTPS is waiting for clock synchronisation. Results expire after 100 seconds or an address change.
+- The live USB-powered board returned NONE and PASS. Redirects, substituted content, HTTP 511 and transport failures were exercised with synthetic responses.
 
 Run `tests/internet.sh`, `tests/profiles.sh`, `scripts/test-lcd.sh` and `scripts/test-userspace.sh` after sourcing `scripts/local-deps.sh` and building the image.
 
@@ -145,7 +163,7 @@ The examples use synthetic names and addresses. The original NAND build rotates 
 
 ## LCD development build
 
-The current `out/` payload has a 128 MiB memory node, SPI1 enabled and SPI0 disabled. The DSI panel, touch controller, wireless stack and their unused drivers are disabled. The kernel defaults to console log level 4. The first boot log shows a 2.46 s gap during Ethernet probe. Both PHYs retain their 1 s reset and 150 ms recovery intervals. The new initramfs loads the Ethernet module in the background from S00ethernet. Check `cat /run/ethernet.log`, `dmesg | grep EtherGull` and `ip -br link` after startup. The console readiness timestamp is kernel uptime, not power-to-first-frame time. See the LCD bench run below for kernel-relative timestamps. See [NAND installation](#nand-installation) for observed startup times.
+The current `out/` payload has a 128 MiB memory node, SPI1 enabled and SPI0 disabled. The DSI panel, touch controller, wireless stack and their unused drivers are disabled. The kernel defaults to console log level 4. The first boot log shows a 2.46 s gap during Ethernet probe. The original 1 s reset assertion was reduced to 100 ms for the Active image. Both PHYs retain 150 ms recovery. The new initramfs loads the Ethernet module in the background from S00ethernet. Check `cat /run/ethernet.log`, `dmesg | grep EtherGull` and `ip -br link` after startup. The console readiness timestamp is kernel uptime, not power-to-first-frame time. See the LCD bench run below for kernel-relative timestamps. See [NAND installation](#nand-installation) for observed startup times.
 
 The two-pass build first compiles the matching Ethernet module, then embeds the module and LCD executable in the final initramfs. The previous working files remain in `build/first-ram-boot/` on the bench host.
 

@@ -10,15 +10,15 @@ EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a
 
 ## Current status
 
-**Working prototype.** The board boots from NAND and runs from RAM. The latest diagnostics ran on the physical board through a temporary development deployment. The complete Active-default image still needs its first boot test.
+**Active mode is installed on the bench Lume.** The optimized image passed a RAM boot and two unattended NAND restarts on USB-C power. Without a card, it requested IPv4 and IPv6 leases, negotiated gigabit full duplex on the non-PoE jack and ran switch discovery and Internet tests. The root filesystem runs in RAM.
 
-| Version | Verified on the bench |
-| --- | --- |
-| Installed NAND baseline | Two unattended USB-powered restarts, LCD startup, gigabit link and passive LLDP/CDP discovery. This version boots passive. |
-| Live development build | Application updates over SSH, DHCPv4, SLAAC, DHCPv6, router advertisements, switch discovery, gateway and DNS checks, public pings and Microsoft HTTPS. Rebooting discards the RAM deployment. |
-| Current source build | Builds an Active-default boot image. ARM userspace, frame rendering, packet decoding, profile parsing, probe handling, simulated serial transfer and image checks pass. Physical card selection and a complete boot of this image remain unverified. |
+| Milestone from the first Boot0 serial message | Earlier passive image | Active image |
+| --- | ---: | ---: |
+| LCD application launch | 5.52 s | 4.41 s |
+| Backlight enabled after frame transfer | Unmeasured | 5.95–5.96 s |
+| Ethernet link detected | 12.07 s | 8.85–8.86 s |
 
-One observed startup took about **12 seconds to the first visible screen** and **16 seconds to Ethernet status**. USB-C startup felt faster than PoE. Those observations still need a timed comparison.
+These are [USB-powered restart measurements](docs/development-image.md#nand-installation). They exclude the interval before Boot0, including PoE power negotiation. The physical microSD profiles, cold-start timing and recovery procedure still need hardware validation.
 
 ## Using the tester
 
@@ -61,12 +61,12 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 | VLAN | Compare LLDP PVID and CDP native VLAN with up to four tag IDs observed in the last 120 seconds. An access port may deliver untagged traffic. |
 | IPv4 / DHCP | Address, mask, gateway, DNS servers and granted lease duration. The local tests page also shows the DHCP server. |
 | Local tests | Gateway echo response, mean latency, loss and a DNS reverse lookup of the gateway. **NO-PTR** means the resolver answered with no matching name. |
-| Internet | Three pings each to Cloudflare (`1.1.1.1`) and Google (`8.8.8.8`), plus two Microsoft HTTPS results. Tests repeat about once a minute. |
+| Internet | Three pings each to Cloudflare (`1.1.1.1`) and Google (`8.8.8.8`), plus a verified Microsoft HTTPS request and an HTTP captive portal check. Tests repeat about once a minute. |
 | IPv6 | Router-advertised prefix, SLAAC address and DHCPv6 address. These can be present independently. |
 | Profile | PASS, FAIL or WAIT for configured expectations. WAIT means the device still needs evidence. |
 | OT hints | Passive indicators for PROFINET, EtherCAT, GOOSE, Modbus TCP and EtherNet/IP. Port numbers alone cannot identify a protocol conclusively. |
 
-**Interpreting mixed results.** On the bench the gateway ignored ping while both public addresses replied and Microsoft HTTPS passed. The separate NCSI HTTPS check reported **CERT**. Microsoft documents its [Windows connectivity probe](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions) over HTTP. EtherGull explicitly tries HTTPS and rejects certificate mismatches. The [Internet test notes](docs/development-image.md#internet-screen) explain the endpoints, time synchronisation and error codes.
+**Interpreting mixed results.** On the bench the gateway ignored ping while both public addresses replied and Microsoft HTTPS passed. **CAPTIVE PORTAL** uses the [Windows HTTP connectivity probe](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions). NONE means it received the expected response. POSSIBLE flags a redirect, a login requirement or unexpected content. A DNS error or timeout leaves portal status unknown. See the [Internet test notes](docs/development-image.md#internet-screen) for details.
 
 ## Hardware and wiring
 
@@ -137,9 +137,9 @@ The bootstrap pins the board's host key over serial and starts Dropbear on TCP 2
 
 ## Next hardware checks
 
-1. Boot the full Active-default candidate from RAM. Exercise no-card, Silent, invalid-card and Development startup, checking traffic on the wire.
+1. Exercise Silent, invalid-card and Development startup with physical microSD cards and check traffic on the wire.
 2. Measure cold starts on USB-C and PoE, including time to first frame and first usable network result.
-3. Validate recovery and repeated power removal before promoting a new NAND build.
+3. Validate recovery and repeated power removal before field deployment.
 
 A consolidated summary screen, automatic fault explanations and saved field reports are planned. The current application presents individual diagnostic pages and keeps runtime logs in RAM.
 
