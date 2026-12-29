@@ -1,12 +1,12 @@
 # EtherGull
 
-EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a 2-inch colour display. Plug it into a wall jack to check the negotiated link, identify the switch port, see which addresses the network assigns and test Internet access. The screen rotates automatically. No buttons, phone or configuration card are required for everyday use.
+EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a 2-inch colour display. Plug it into a wall jack to check the negotiated link, identify the switch port, see which addresses the network assigns and test Internet access. The portrait display cycles through the results automatically. No buttons, phone or configuration card are required for everyday use.
 
 | Gigabit link | LLDP | CDP |
 | --- | --- | --- |
 | ![Link at 1000 Mbps with full duplex and zero errors](docs/link-preview.png) | ![LLDP switch name, port, PVID and management address](docs/lldp-preview.png) | ![CDP device ID, port, native VLAN and management address](docs/cdp-preview.png) |
 
-*These previews use simulated network data.*
+*The 240 × 320 previews use the firmware renderer with simulated network data. The header shows the build ID and the bootloader and kernel sources.*
 
 ## Current status
 
@@ -69,6 +69,12 @@ gateway=192.0.2.1
 Omit expectations you don't need. They control comparisons only. Set `checks=no` to turn off both local and public probes while retaining address assignment. Set `ipv6=no` for IPv4-only testing. [Profile syntax and limits](docs/development-image.md#technician-setup)
 
 ### Reading the display
+
+| IPv4 lease | Internet tests | Profile checks |
+| --- | --- | --- |
+| ![DHCP lease for 192.0.2.42 with gateway and DNS servers](docs/address-preview.png) | ![Cloudflare and Google respond with zero loss, Microsoft HTTPS passes and no captive portal is detected](docs/internet-preview.png) | ![Speed, VLAN 78 and gateway match the configured profile](docs/profile-preview.png) |
+
+*These simulated results show Active mode on ETH1. Run [scripts/lcd-previews.sh](scripts/lcd-previews.sh) with a native C compiler and FFmpeg to regenerate all six previews.*
 
 | Page | What to look for |
 | --- | --- |
