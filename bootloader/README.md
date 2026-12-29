@@ -1,6 +1,27 @@
-# EtherGull first stage for the Luckfox Lume T153
+# EtherGull free bootloader for the Luckfox Lume T153
 
-**Experimental. Keep NAND intact.** Phase 7 boots a test kernel from RAM through USB FEL. The separate `stage1.bin` experiment only prints a banner and stops. The integrated `direct.bin` passed a physical software restart from SD on 2026-12-29. The revised loader passed cold starts on USB and PoE. See the cold-start notes below.
+EtherGull’s [GPL-2.0-only](../LICENSE) first stage boots Linux directly from microSD on the Allwinner T153. The board’s BootROM loads the 64 KiB `direct.bin` into SRAM. The standalone path runs without a serial console, host computer, factory Boot0 or U-Boot. It has passed cold starts on USB and PoE.
+
+**Start with [standalone microSD](#standalone-microsd-experiment).** The card keeps the factory NAND installation intact. Power off and remove it to return to the installed system. The NAND loader remains a read-only prototype.
+
+## From reset to Linux
+
+| Stage | Implementation |
+| --- | --- |
+| Enter SRAM | [Image builder](image.py) packages the eGON header. [ARM startup](entry.S) sets the stack and clears BSS. |
+| Bring up 128 MiB | [DDR3 initialization](ddr.c) configures clocks, controller and PHY, trains the active byte lanes and checks memory before use. |
+| Find the kernel | [SD reader](sd.c) follows FAT32 cluster chains. The [combined selector](selection.c) adds a development override and a [read-only SPI NAND reader](nand.c) for the bench board. |
+| Start Linux | [Boot code](boot_sd.c) checks the loaded image and passes the device tree to the [ARM kernel entry](linux-entry.S). |
+
+## Where the time went
+
+![Cache comparison in FEL. NAND loading dropped from 6.99 to 1.76 seconds and SD loading from 7.37 to 2.17 seconds.](../docs/bootloader-timing.svg)
+
+At a fixed 1,008 MHz CPU and 480 MHz DDR3 clock, the [cache experiment](cache.S) cut the NAND check and unpack step from 4.23 s to 0.13 s. The full loader workload also benefited from faster memory copies. Increasing DDR3 to 933 MHz changed the cached NAND result by only 4 ms.
+
+These figures cover kernel and device tree staging in FEL. They exclude Linux startup and apply to the experimental RAM helper. The standalone image uses the conservative 480 MHz DDR profile with data caching off.
+
+[Reproduce the benchmarks](#ram-caching-and-media-benchmarks) · [Read the cold-start investigation](#cold-start-investigation) · [Run the emulator](#execute-in-an-emulator)
 
 ## Permanent NAND prototype
 
@@ -150,12 +171,14 @@ With `--cache`, the Cortex-A7 gets temporary identity mappings for DDR and the P
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | 480 MHz | Off | 295.74 | 21.03 | 11.84 | 6.986 s | 7.370 s |
 | 480 MHz | On | 640.57 | 1010.55 | 561.15 | 1.761 s | 2.169 s |
-| 933 MHz | Off | 295.74 | 29.79 | 15.89 | 5.505 s | Pending |
-| 933 MHz | On | 640.58 | 904.00 | 655.18 | 1.757 s | Pending |
+| 933 MHz | Off | 295.74 | 29.79 | 15.89 | 5.505 s | 5.939 s |
+| 933 MHz | On | 640.58 | 904.00 | 655.18 | 1.757 s | 2.027 s |
 
 The CPU ran at 1,008 MHz. The table shows the first successful run of each combination on the same Lume with the same benchmark binary. The 933 MHz cached read rate ranged from 904.00 to 904.10 MiB/s over five runs. The corresponding copy rates ranged from 653.21 to 655.44 MiB/s. A separate USB readback of the last cached copy verified all 8 MiB after cache shutdown. Kernel decompression, Linux startup and the display are outside the measurements.
 
 The faster DDR profile reduced uncached NAND loading by 1.48 seconds. With caching enabled it saved only 4 milliseconds in this pair of measurements. At 933 MHz the cached NAND pass spent 1.627 seconds scanning and reading, and 0.130 seconds checking and unpacking. A repeat cached load at 933 MHz took 1.758 seconds. All NAND runs matched the entire staged kernel and device tree over USB.
+
+With the development card inserted without a reset, the 933 MHz SD run took 5.9393 s uncached and 2.0270 s cached, including setup and shutdown. Both runs selected the SD bundle and matched all 9,140,207 bytes of the staged kernel and device tree over USB. Compared with the 480 MHz profile, faster DDR saved 142 ms on the cached SD path.
 
 ### Two-stage DDR3 initialization
 

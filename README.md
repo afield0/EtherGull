@@ -2,25 +2,50 @@
 
 EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a 2-inch colour display. Plug it into a wall jack to check the negotiated link, identify the switch port, see which addresses the network assigns and test Internet access. The portrait display cycles through the results automatically. No buttons, phone or configuration card are required for everyday use.
 
+**EtherGull also boots Linux with its own [free bootloader](bootloader/README.md).** The Lume’s built-in BootROM loads a 64 KiB image from microSD. EtherGull then trains DDR3, reads the kernel and device tree from FAT32 and starts Linux directly. This path bypasses factory Boot0 and U-Boot and leaves NAND intact.
+
+[Build a standalone card](#standalone-microsd) · [Explore the loader](bootloader/) · [See the benchmarks](#free-bootloader-performance) · [Use the tester](#using-the-tester)
+
 | Gigabit link | LLDP | CDP |
 | --- | --- | --- |
 | ![Link at 1000 Mbps with full duplex and zero errors](docs/link-preview.png) | ![LLDP switch name, port, PVID and management address](docs/lldp-preview.png) | ![CDP device ID, port, native VLAN and management address](docs/cdp-preview.png) |
 
 *The 240 × 320 previews use the firmware renderer with simulated network data. The header shows the build ID and the bootloader and kernel sources.*
 
-## Current status
+## Free bootloader performance
 
-**Standalone microSD passed USB and PoE cold starts on the bench Lume.** The BootROM started EtherGull directly from the card. After [RTC setup and DDR3 training](bootloader/README.md#cold-start-investigation), the loader read the kernel and device tree from FAT32 and launched Linux on one CPU. The portrait application started, Active settings came from the card, both ports negotiated gigabit in separate tests, and DHCP, CDP, both public pings and HTTPS worked. The [standalone build](#standalone-microsd) leaves the factory NAND boot stages intact.
+**Data caching saved about five seconds on each storage path.** In a RAM-based experiment on the Lume, the loader staged the kernel and device tree from quad SPI NAND in **1.76 seconds** and from microSD in **2.17 seconds**. Both paths passed byte-for-byte USB verification.
 
-**NAND fallback.** The optimized image passed a RAM boot and two unattended NAND restarts on USB-C power. Without a card, it requested IPv4 and IPv6 leases, negotiated gigabit full duplex on the non-PoE jack and ran switch discovery and Internet tests. The root filesystem runs in RAM.
+![Cache off and on at fixed CPU and DDR speeds. Quad NAND went from 6.99 to 1.76 seconds and microSD from 7.37 to 2.17 seconds.](docs/bootloader-timing.svg)
 
-| Milestone from the first Boot0 serial message | Earlier passive image | Active image |
+These are [single-board measurements](bootloader/README.md#ram-caching-and-media-benchmarks) with the loader running in RAM through USB FEL, the chip’s recovery mode. Timing includes cache setup and shutdown. It excludes DDR initialization, USB verification, Linux startup and the first LCD frame. The standard boot images still run uncached.
+
+| Improvement | What changed on the bench |
+| --- | --- |
+| [SD and NAND readers](bootloader/README.md#read-only-nand-verification) | Four-bit, multi-sector SD reads and larger NAND transfers helped cut selection and staging from 19.07 to 8.80 s on SD and 42.85 to 10.55 s on NAND. |
+| [Quad SPI](bootloader/README.md#read-only-spi-nand-timing-experiment) | At 24 MHz, four data lines reduced the NAND data read from 5.10 to 2.82 s. |
+| [CPU clock](bootloader/README.md#cpu-pll-experiment-in-fel) | Restoring the factory 1,008 MHz CPU speed reduced the uncached quad NAND benchmark from 8.15 to 7.10 s. |
+| [DDR3 training](bootloader/README.md#two-stage-ddr3-initialization) | At 933 MHz, all 128 MiB passed two memory patterns. Compared with 480 MHz DDR3, cached SD loading fell from 2.17 to 2.03 s and cached NAND loading improved by 4 ms. |
+
+Each row describes a separate experiment. The [benchmark instructions](bootloader/README.md#ram-caching-and-media-benchmarks) explain how to reproduce the cache comparison.
+
+### What boots today
+
+- **Standalone microSD** passed USB and PoE cold starts. The board reached the portrait UI and negotiated gigabit on both ports in separate tests. DHCP, CDP, both public pings and HTTPS worked. [Try the standalone build](#standalone-microsd).
+- **Free NAND loader prototype** checks for a development bundle on SD, then falls back to the installed NAND image. Both selections passed readback checks in RAM, and the SD path reached Linux. The bench board still has its factory NAND boot stages. [NAND installation is experimental](bootloader/README.md#permanent-nand-prototype) and no flash writer is included.
+- **Factory U-Boot** remains available for evaluation. The Active image passed a RAM boot and two unattended NAND restarts on USB-C power.
+
+### Cold start and restart timings
+
+**Standalone microSD.** The operator measured about 28–30 seconds from connecting PoE to the first visible NO LINK screen. Linux launched the LCD app at 2.49 seconds of kernel uptime and reported gigabit full duplex at 7.42 seconds. Kernel uptime excludes PoE negotiation and loader time.
+
+**Factory NAND loader.** These [USB-powered restart measurements](docs/development-image.md#nand-installation) start at the first Boot0 serial message.
+
+| Milestone | Earlier passive image | Active image |
 | --- | ---: | ---: |
 | LCD application launch | 5.52 s | 4.41 s |
 | Backlight enabled after frame transfer | Unmeasured | 5.95–5.96 s |
 | Ethernet link detected | 12.07 s | 8.85–8.86 s |
-
-These are [USB-powered restart measurements](docs/development-image.md#nand-installation). They exclude the interval before Boot0, including PoE power negotiation. On the standalone SD build, the operator measured approximately 28–30 seconds from PoE connection to the first visible NO LINK screen. Linux launched the LCD app at 2.49 seconds of kernel uptime and reported gigabit full duplex at 7.42 seconds. The Linux timestamps exclude PoE negotiation and loader time.
 
 ## Using the tester
 

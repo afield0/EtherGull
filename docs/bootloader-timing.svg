@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="350" viewBox="0 0 960 350" role="img" aria-labelledby="title desc">
+  <title id="title">EtherGull kernel loading on the Luckfox Lume T153</title>
+  <desc id="desc">With caching, quad SPI NAND loading fell from 6.986 to 1.761 seconds and microSD loading fell from 7.370 to 2.169 seconds. These RAM experiments exclude Linux startup.</desc>
+  <style>
+    text { font-family: "DejaVu Sans",sans-serif; fill: #f0f8ff }
+    .label { font-size: 21px; font-weight: bold }
+    .small { font-size: 16px; fill: #b6cbda }
+    .time { font-family: "DejaVu Sans Mono",monospace; font-size: 18px }
+    .delta { font-size: 26px; font-weight: bold; fill: #53e7bd; text-anchor: end }
+  </style>
+  <rect width="960" height="350" rx="16" fill="#0a1724"/>
+  <path d="M30 33 Q49 33 57 48 Q65 33 84 33" fill="none" stroke="#56c9fc" stroke-width="5" stroke-linecap="round"/>
+  <text x="104" y="49" font-size="27" font-weight="bold">Kernel loading time</text>
+  <rect x="596" y="33" width="16" height="16" rx="3" fill="#6886a2"/>
+  <text x="622" y="47" font-size="17">Cache off</text>
+  <rect x="759" y="33" width="16" height="16" rx="3" fill="#53e7bd"/>
+  <text x="785" y="47" font-size="17">Cache on</text>
+  <g stroke="#243c51">
+    <path d="M224 84V256 M374 84V256 M524 84V256 M674 84V256 M824 84V256"/>
+    <path d="M30 170H930 M30 298H930"/>
+  </g>
+  <!-- Both rows use the same zero baseline and 75 pixels per second. -->
+  <g fill="#6886a2">
+    <rect x="224" y="91" width="523.95" height="25" rx="4"/>
+    <rect x="224" y="187" width="552.75" height="25" rx="4"/>
+  </g>
+  <g fill="#53e7bd">
+    <rect x="224" y="125" width="132.075" height="25" rx="4"/>
+    <rect x="224" y="221" width="162.675" height="25" rx="4"/>
+  </g>
+  <g class="label">
+    <text x="30" y="128">Quad SPI NAND</text>
+    <text x="30" y="224">microSD</text>
+  </g>
+  <g class="time">
+    <text x="759" y="110">6.99 s</text>
+    <text x="368" y="144">1.76 s</text>
+    <text x="788" y="206">7.37 s</text>
+    <text x="398" y="240">2.17 s</text>
+  </g>
+  <text class="delta" x="930" y="145">−75%</text>
+  <text class="delta" x="930" y="241">−71%</text>
+  <g class="small" text-anchor="middle">
+    <text x="224" y="281">0 s</text>
+    <text x="374" y="281">2 s</text>
+    <text x="524" y="281">4 s</text>
+    <text x="674" y="281">6 s</text>
+    <text x="824" y="281">8 s</text>
+  </g>
+  <text class="small" x="30" y="330">Lume T153  ·  1,008 MHz CPU  ·  480 MHz DDR3</text>
+  <text class="small" x="930" y="330" text-anchor="end">FEL benchmark  ·  Excludes Linux startup</text>
+</svg>
