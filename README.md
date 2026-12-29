@@ -1,78 +1,148 @@
 # EtherGull
 
-EtherGull is a handheld Ethernet tester for checking link health, identifying the switch port behind a jack, and comparing the network with an expected configuration. A single PoE cable powers the device, and a 2-inch screen cycles through results automatically. The design needs no battery, buttons, or microSD card.
+EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a 2-inch colour display. Plug it into a wall jack to check the negotiated link, identify the switch port, see which addresses the network assigns and test Internet access. The screen rotates automatically. No buttons, phone or configuration card are required for everyday use.
 
-**Project status** — This repository contains the initial design and hardware bring-up plan. Firmware, display compatibility, power-loss resilience, and startup time still need verification on the selected hardware.
+| Gigabit link | LLDP | CDP |
+| --- | --- | --- |
+| ![Link at 1000 Mbps with full duplex and zero errors](docs/link-preview.png) | ![LLDP switch name, port, PVID and management address](docs/lldp-preview.png) | ![CDP device ID, port, native VLAN and management address](docs/cdp-preview.png) |
 
-## Hardware
+*These previews use simulated network data.*
 
-| Component | Selection and intended use |
+## Current status
+
+**Working prototype.** The board boots from NAND and runs from RAM. The latest diagnostics ran on the physical board through a temporary development deployment. The complete Active-default image still needs its first boot test.
+
+| Version | Verified on the bench |
 | --- | --- |
-| Mainboard | Luckfox Lume T153 with a quad-core Cortex-A7 up to 1.6 GHz, RISC-V E907 coprocessor, 128 MB DDR3, and two Gigabit Ethernet ports. [Board specifications](https://wiki.luckfox.com/Luckfox-Lume/Introduction/) |
-| Power and programming | IEEE 802.3af PoE module on the kit's PoE-capable Ethernet port (planned ETH0). USB-C provides programming and auxiliary power. The board also exposes a USB 2.0 host port. [PoE interface](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/POE/) · [PoE kit](https://www.waveshare.com/luckfox-lume.htm) |
-| Display | Waveshare 2-inch IPS LCD with an ST7789VW controller. The application will render RGB565 directly over SPI1 on the 40-pin header, with the panel rotated to 320 × 240 landscape. [LCD module](https://www.waveshare.com/2inch-LCD-Module.htm) · [LCD pinout and programming guide](https://www.waveshare.com/wiki/2inch_LCD_Module) |
-| Storage | 256 MB onboard SPI NAND for the boot image, OS, and application. An optional FAT32 microSD card supplies INI configuration and diagnostic profiles. |
-| Enclosure | Custom 3D-printed handheld housing. |
+| Installed NAND baseline | Two unattended USB-powered restarts, LCD startup, gigabit link and passive LLDP/CDP discovery. This version boots passive. |
+| Live development build | Application updates over SSH, DHCPv4, SLAAC, DHCPv6, router advertisements, switch discovery, gateway and DNS checks, public pings and Microsoft HTTPS. Rebooting discards the RAM deployment. |
+| Current source build | Builds an Active-default boot image. ARM userspace, frame rendering, packet decoding, profile parsing, probe handling, simulated serial transfer and image checks pass. Physical card selection and a complete boot of this image remain unverified. |
 
-Estimated hardware budget is **US$50–60**, excluding enclosure development.
+One observed startup took about **12 seconds to the first visible screen** and **16 seconds to Ethernet status**. USB-C startup felt faster than PoE. Those observations still need a timed comparison.
 
-### USB serial console wiring
+## Using the tester
 
-![Luckfox Lume T153 UART0 wiring. Connect physical pin 6 to adapter GND, pin 8 to RXD, and pin 10 to TXD. Leave adapter VCC open.](docs/uart0-wiring.svg)
+Use one Ethernet cable at a time. With the compatible PoE module fitted, the PoE jack supplies both data and power. For bench development, use USB-C power and the **non-PoE jack** (`eth1`). Use one power source at a time, following the [Luckfox PoE guidance](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/POE/).
 
-Disconnect board power and unplug the adapter from USB before wiring. Locate physical pin 1 on the Lume header and follow the even-numbered row to pins **6, 8, and 10**. Use an adapter with **3.3 V TX/RX logic levels** and follow its printed pin labels. Leave its power leads disconnected. [Luckfox UART pinout](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/UART/) · [Board pinout drawing](https://wiki.luckfox.com/Luckfox-Lume/Pinout/)
+The following modes describe the current source build. The link page shows the mode, and an underline marks the displayed port. Green means carrier is present, amber means no carrier and grey means the interface is unavailable. With a link up, available pages rotate every five seconds.
 
-Plug the adapter into the host, open its serial port at **115200 baud, 8N1, flow control off**, then apply PoE or USB-C power to the board to see the boot log. [Luckfox serial login guide](https://wiki.luckfox.com/Luckfox-Lume/Login/)
-
-### 2-inch LCD wiring
-
-Use the eight-pin **Waveshare 2inch LCD Module (ST7789VW)**. Disconnect PoE, USB power and the serial adapter before wiring. Find pin 1 on the Lume and count **physical header pins** as shown. Match the labels printed on the LCD board, since cable colors and plug orientation can vary.
-
-![Luckfox Lume 40-pin header and eight connections to the Waveshare LCD](docs/lcd-wiring.svg)
-
-| LCD | Lume pin | Signal | Function |
-| --- | ---: | --- | --- |
-| VCC | 17 | 3.3 V | Match the Lume's logic voltage. Avoid 5 V pins 2 and 4. |
-| GND | 20 | Ground | Leaves pin 6 available for the serial console. |
-| DIN | 19 | PD12 / SPI1 MOSI | Sends commands and pixels to the LCD. |
-| CLK | 23 | PD11 / SPI1 CLK | Serial clock |
-| CS | 24 | PD10 / SPI1 CS0 | Hardware chip select, active low |
-| DC | 18 | PG14 | Low for commands, high for data |
-| RST | 22 | PG15 | Pulse low to reset, then drive high. |
-| BL | 11 | PD16 | Drive high to enable the backlight. |
-
-Leave **pin 21 (MISO)** open. Remove any SPI loopback jumper between pins 19 and 21. Keep UART8 disabled because it shares pins 23 and 24 with SPI1.
-
-**Bench verification pending.** DC, RST and BL are proposed EtherGull assignments. Before attaching the LCD, boot the Lume and check that `/dev/spidev1.0` exists and that PG14, PG15 and PD16 are free. Toggle each output and verify 0 V and 3.3 V at its header pin with a meter. Power down again before connecting the display.
-
-[Lume header drawing](https://wiki.luckfox.com/Luckfox-Lume/Pinout/) · [SPI1 pin assignments](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/SPI/) · [Waveshare interface](https://www.waveshare.com/2inch-lcd-module.htm) · [LCD schematic](https://files.waveshare.com/upload/e/ee/2inch_LCD_Module_SchDoc.pdf)
-
-## Firmware design
-
-The Luckfox Buildroot SDK will produce a minimal Linux kernel and BusyBox initramfs. The device will boot from NAND, keep runtime state and logs in RAM, and mount any configuration card read-only. Normal operation must leave persistent storage untouched so that unplugging the cable can serve as the power switch.
-
-A C application will drive the LCD directly and collect diagnostics asynchronously so the display keeps rotating while it waits for network responses. The appliance must work without external services. The default profile must keep internet probes, Ethernet bridging, and IP forwarding disabled.
-
-## First milestone
-
-Complete these checks before implementing network diagnostics. Record the firmware image checksum and board revision with bench results so measurements can be repeated on the same build.
-
-1. **Reproduce the firmware build.** Start from the vendor-supported x86-64 Ubuntu 22.04 environment. Record the SDK archive and SHA-256, build environment, board configuration, and any patches. Build the NAND image from two clean SDK trees, compare image hashes, and account for any differences. [SDK compilation guide](https://wiki.luckfox.com/Luckfox-Lume/SDK-Image-Compilation/)
-2. **Verify standalone NAND boot.** With USB-C and microSD disconnected, power the board through PoE and capture the serial boot log on a separate host. Confirm that Linux starts the application from the RAM root and check the mount table for persistent writable filesystems.
-3. **Exercise abrupt power removal.** Cut PoE during boot and during steady operation, restore it, and record whether each cold boot reaches the application without intervention. Repeat with a read-only profile card inserted. Compare the firmware partition contents and card contents before and after the series.
-4. **Bring up the LCD.** Confirm the SPI1 pin mapping and select GPIOs for data/command, reset, and backlight before wiring. Draw RGB565 color bars, a one-pixel border, and distinct corner labels to verify color order, orientation, offsets, and usable area. Record the working pin map and SPI clock. [Luckfox SPI configuration](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/SPI/)
-5. **Measure startup.** On a common external timebase, capture board power availability, a GPIO transition at application entry, and the first visible frame. Across repeated cold starts, report the sample count, median, and worst time for both milestones. The **two-second target** applies to power availability through application entry.
-
-## Planned diagnostics
-
-| Screen | Information |
+| Mode | Network behaviour |
 | --- | --- |
-| Ethernet link | Negotiated speed, duplex, and interface error counters |
-| Switch and VLAN | LLDP and CDP switch and port identification, advertised VLAN information, and observed VLAN tags |
-| Address configuration | DHCPv4 and DHCPv6 results, IPv6 Router Advertisements, and SLAAC address status |
-| Connectivity and policy | Profile-selected connectivity checks and observed settings compared with expected network policy |
-| Operational technology (OT) | Passive observations from traffic visible on the connected interface |
+| **Active** | Default without a card. Requests an IPv4 lease, enables IPv6 and runs local and Internet checks. Uses one port, preferring `eth1` when both are connected at selection time. |
+| **Silent** | Negotiates link and listens for traffic. Suppresses DHCP, IPv6 configuration, ping, DNS and web requests. |
+| **Development** | Uses `eth1` for active tests. The serial bootstrap enables temporary key-only SSH access. |
+
+### Configure a microSD card
+
+Copy [ethergull.ini](firmware/ethergull.ini) to the root of the first FAT32 partition. Insert the card before power-up. The firmware mounts it read-only, parses the file once and unmounts it. The supplied example selects Silent.
+
+**For networks that prohibit active tests**, first power the device over USB-C with Ethernet disconnected and verify the **SILENT** badge. A detected card with missing or invalid settings selects Silent and shows **SD ERR**. An undetected card looks like no card and selects Active. Verify card handling before relying on a PoE-only start on a restricted network.
+
+For a local-only jack test with expected speed, VLAN and gateway, adapt this example to the site.
+
+```ini
+mode=active
+checks=yes
+internet=no
+ipv6=yes
+speed=1000
+vlan=78
+gateway=192.0.2.1
+```
+
+Omit expectations you don't need. They control comparisons only. Set `checks=no` to turn off both local and public probes while retaining address assignment. Set `ipv6=no` for IPv4-only testing. [Profile syntax and limits](docs/development-image.md#technician-setup)
+
+### Reading the display
+
+| Page | What to look for |
+| --- | --- |
+| Link and health | Speed, duplex, autonegotiation, RX/TX errors, link drops, stable time and recent error rate. The current PHY driver lacks cable-pair testing. |
+| LLDP and CDP | Switch name, port ID, management address and advertised VLAN. Pages appear when advertisements arrive and expire with their advertised lifetime. |
+| VLAN | Compare LLDP PVID and CDP native VLAN with up to four tag IDs observed in the last 120 seconds. An access port may deliver untagged traffic. |
+| IPv4 / DHCP | Address, mask, gateway, DNS servers and granted lease duration. The local tests page also shows the DHCP server. |
+| Local tests | Gateway echo response, mean latency, loss and a DNS reverse lookup of the gateway. **NO-PTR** means the resolver answered with no matching name. |
+| Internet | Three pings each to Cloudflare (`1.1.1.1`) and Google (`8.8.8.8`), plus two Microsoft HTTPS results. Tests repeat about once a minute. |
+| IPv6 | Router-advertised prefix, SLAAC address and DHCPv6 address. These can be present independently. |
+| Profile | PASS, FAIL or WAIT for configured expectations. WAIT means the device still needs evidence. |
+| OT hints | Passive indicators for PROFINET, EtherCAT, GOOSE, Modbus TCP and EtherNet/IP. Port numbers alone cannot identify a protocol conclusively. |
+
+**Interpreting mixed results.** On the bench the gateway ignored ping while both public addresses replied and Microsoft HTTPS passed. The separate NCSI HTTPS check reported **CERT**. Microsoft documents its [Windows connectivity probe](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions) over HTTP. EtherGull explicitly tries HTTPS and rejects certificate mismatches. The [Internet test notes](docs/development-image.md#internet-screen) explain the endpoints, time synchronisation and error codes.
+
+## Hardware and wiring
+
+- [Luckfox Lume T153](https://wiki.luckfox.com/Luckfox-Lume/Introduction/) with 128 MiB DDR3, 256 MiB SPI NAND and two Gigabit Ethernet ports.
+- [Waveshare 2-inch ST7789VW LCD](https://www.waveshare.com/wiki/2inch_LCD_Module) driven directly over SPI1 in 320 × 240 landscape, RGB565.
+- Compatible PoE module for single-cable use. USB-C and a 3.3 V USB-TTL adapter for bench work.
+- Optional FAT32 microSD card for profiles.
+
+Disconnect power and unplug the serial adapter before wiring. Pin numbers below are physical positions on the 40-pin header. Check the [board drawing](https://wiki.luckfox.com/Luckfox-Lume/Pinout/) and the labels on the module.
+
+### LCD
+
+![LCD connections to the Lume header](docs/lcd-wiring.svg)
+
+| LCD | Header pin | Function |
+| --- | ---: | --- |
+| VCC | 17 | 3.3 V |
+| GND | 20 | Ground |
+| DIN | 19 | PD12, SPI1 MOSI |
+| CLK | 23 | PD11, SPI1 clock |
+| CS | 24 | PD10, SPI1 CS0 |
+| DC | 18 | PG14, command/data |
+| RST | 22 | PG15, reset |
+| BL | 11 | PD16, backlight |
+
+Leave pin 21 (MISO) open and remove any SPI loopback jumper. UART8 shares pins 23 and 24 and stays disabled. The bench display worked at a requested 1 MHz. [LCD bring-up checks](docs/development-image.md#lcd-checks)
+
+### Serial console
+
+![UART0 to a USB-TTL adapter with VCC disconnected](docs/uart0-wiring.svg)
+
+Use [UART0](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/UART/) at **115200 baud, 8N1**, with flow control off. Connect pin 6 to adapter GND, pin 8 to adapter RXD and pin 10 to adapter TXD. Use 3.3 V logic and leave adapter VCC disconnected.
+
+## Build and test
+
+The target runs Linux **5.10.198-ethergull** with a Buildroot **2026.11** BusyBox initramfs. The build uses the Luckfox kernel, BSP and board configuration directly with an ARMv7 hard-float musl toolchain. The C application draws to SPI without a desktop or display server.
+
+Start with the [Debian host requirements and SDK revisions](docs/development-image.md#rebuild). Supply the three SDK trees under `build/sdk/` before building. The repository excludes the SDK, toolchain, generated images, SSH keys and board backups. The first build downloads pinned sources.
+
+```sh
+# From the repository root on a prepared host
+scripts/build-lume.sh
+scripts/test-userspace.sh
+scripts/test-lcd.sh
+tests/profiles.sh
+tests/internet.sh
+python3 tests/ram-transfer.py
+(cd out && sha256sum -c SHA256SUMS)
+```
+
+If using locally unpacked dependencies under `build/deps`, run `source scripts/local-deps.sh` first. Output includes `zImage`, `lume.dtb`, `rootfs.cpio.gz` and `boot.img`.
+
+**Do not flash `out/boot.img` as a full NAND image.** It is an Android v2 boot payload for the existing bootloader. It lacks partition data and early boot stages. Start with [RAM staging](docs/development-image.md#ram-staging). The [NAND bench record](docs/development-image.md#nand-installation) describes the original installation and recovery backup. Restoration remains untested.
+
+### Update the application without rebooting
+
+Use a trusted development network, USB-C power, USB-TTL and the non-PoE Ethernet jack. Start from a running EtherGull image with link up. Close other serial terminals. The host needs Python 3 with pyserial, OpenSSH and a route to the board.
+
+```sh
+scripts/build-dev-ssh.sh                 # Once after building the toolchain
+python3 scripts/dev-connect.py           # Once per boot, defaults to /dev/ttyUSB0
+scripts/dev-ssh 'uname -r'
+scripts/dev-deploy.sh                    # Repeat after editing the LCD application
+scripts/dev-ssh 'tail /run/ethergull.log'
+```
+
+The bootstrap pins the board's host key over serial and starts Dropbear on TCP 2222. Deployment verifies the new application and restarts the LCD service in RAM. Changes to the kernel, device tree or network scripts require a new image for persistent use. [Development access and rollback](docs/development-image.md#temporary-development-access)
+
+## Next hardware checks
+
+1. Boot the full Active-default candidate from RAM. Exercise no-card, Silent, invalid-card and Development startup, checking traffic on the wire.
+2. Measure cold starts on USB-C and PoE, including time to first frame and first usable network result.
+3. Validate recovery and repeated power removal before promoting a new NAND build.
+
+A consolidated summary screen, automatic fault explanations and saved field reports are planned. The current application presents individual diagnostic pages and keeps runtime logs in RAM.
 
 ## License
 
-EtherGull's original software is licensed under the [GNU General Public License, version 2 only](LICENSE) (`GPL-2.0-only`), unless a file specifies otherwise. Third-party components, including the Linux kernel and BusyBox, retain their own licenses and copyright notices.
+EtherGull's original software is licensed under [GPL-2.0-only](LICENSE) unless a file says otherwise. Third-party components retain their respective licenses. See [source provenance](docs/development-image.md#rebuild) for the kernel and board support code.
