@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Lume T153, single rank 128 MiB DDR3 x16. FEL only, no live DRAM users.
+// Lume T153, single rank 128 MiB DDR3 x16. SRAM startup only, no live DRAM users.
 #include "uart.h"
 
 typedef unsigned int u32;
 #define REG(a) (*(volatile u32 *)(a))
 #define BUS 0x02002588
 #define GATE 0x02002c0c
+#define RTC_CFG 0x070901f4
 #define COM 0x03110000
 #define CTL 0x03120000
 #define PHY 0x03130000
@@ -34,16 +35,66 @@ static int wait_for(u32 addr, u32 mask, u32 value)
     return 0;
 }
 
+static void trace_word(u32 value)
+{
+    char text[10];
+    text[0]=' ';
+    text[9]=0;
+    for (u32 i=8; i; --i, value>>=4)
+        text[i]="0123456789abcdef"[value&15];
+    uart_puts(text);
+}
+
+static int lock_ddr(void)
+{
+    // DDR0 supplies the memory clock. Leave outputs gated until lock.
+    // Retry once with the previous simultaneous enable sequence.
+    for (u32 attempt=0; attempt<2; ++attempt) {
+        for (u32 i=0; i<=0x200; i+=0x200)
+            update(P(i), 0xa8000000, 0);
+        settle();
+        for (u32 i=0; i<=0x200; i+=0x200)
+            update(P(i), 0, attempt ? 0xa8000000 : 0x80000000);
+        if (!attempt) {
+            settle();
+            for (u32 i=0; i<=0x200; i+=0x200)
+                update(P(i), 0, 1u<<29);
+        }
+        if (wait_for(P(0), 1u<<28, 1u<<28)) {
+            for (u32 i=0; i<=0x200; i+=0x200)
+                update(P(i), 0, 1u<<27);
+            settle();
+            return 1;
+        }
+        uart_puts("DDR PLL timeout");
+        trace_word(REG(P(0)));
+        trace_word(REG(P(4)));
+        trace_word(REG(P(0x200)));
+        uart_puts("\r\n");
+    }
+    return 0;
+}
+
 static int clocks(void)
 {
     // Require the ROM's locked peripheral PLL and untouched DRAMC reset.
     if ((REG(GATE) & 0x10001) != 1 || (REG(0x020020a0) & 0x98000000) != 0x98000000)
         return 0;
+    // The Lume factory MMIO trace writes these RTC fields before DDR.
+    // Cold power-up cannot rely on settings surviving from an earlier boot.
+    uart_puts("rtc before");
+    trace_word(REG(RTC_CFG));
+    update(RTC_CFG, 0xff1, 0xb0);
+    settle();
     update(0x03000160, 2, 0); // external ZQ reference
     REG(0x03000188) = 0x19220000;
     update(0x07010254, 0, 1);
     settle();
-    uart_puts("bus\r\n");
+    update(RTC_CFG, 0, 1u<<2);
+    settle();
+    uart_puts(" after");
+    trace_word(REG(RTC_CFG));
+    uart_puts("\r\nbus\r\n");
     update(BUS, 0x80000000, 0x08000000);
     update(BUS, 0x40000000, 0x08000000);
     update(GATE, 1, 0);
@@ -54,7 +105,15 @@ static int clocks(void)
     update(GATE, 0, 1);
     update(BUS, 0, 0x88000000);
     settle();
-    uart_puts("pll\r\n");
+    uart_puts("pll bus/gate/peri");
+    trace_word(REG(BUS));
+    trace_word(REG(GATE));
+    trace_word(REG(0x020020a0));
+    uart_puts("\r\nphy");
+    trace_word(REG(P(0)));
+    trace_word(REG(P(4)));
+    trace_word(REG(P(0x14)));
+    uart_puts("\r\n");
     update(P(0x20), 0, 0x20);
     update(P(0x30), 0, 2);
     update(P(0x202c), 0, 2);
@@ -63,11 +122,8 @@ static int clocks(void)
     update(P(4), 0x7ffffff0, 80 << 4);
     update(P(0x14), 0xa7ff0000, 0xa7000000);
     update(P(0x14), 0, 1);
-    for (u32 i = 0; i <= 0x200; i += 0x200)
-        update(P(i), 0, 0xa0000000);
-    for (u32 i = 0; i <= 0x200; i += 0x200)
-        update(P(i), 0, 0x08000000);
-    if (!wait_for(P(0), 1 << 28, 1 << 28))
+    uart_puts("locking\r\n");
+    if (!lock_ddr())
         return 0;
     update(P(0x1c), 0x307, 0x88000001);
     settle();

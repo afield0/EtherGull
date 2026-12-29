@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* Offline ARM boot ABI rehearsal only. Never linked into the FEL tests.
+/* ARM boot entry shared by the offline rehearsal and explicit Linux launch.
  * Caller must already have quiesced DMA and synchronized the payloads.
  * r0 = physical ARM zImage entry, r1 = physical DTB address. */
 .syntax unified
@@ -16,6 +16,8 @@ linux_entry:
     mov     r0, #0
     mvn     r1, #0
     cpsid   if, #0x13
+    dsb     sy
+    mcr     p15, 0, r0, c7, c5, 0  /* synchronize freshly uploaded code */
     dsb     sy
     isb
     bx      r3

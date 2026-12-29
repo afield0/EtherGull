@@ -13,7 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 DTB = 0x43000000
 KERNEL = 0x43100000
 LIMIT = 0x43c00000
-ARGS = "console=ttyAS0,115200 clk_ignore_unused rdinit=/init mem=128M cma=8M loglevel=7 maxcpus=1 cpuidle.off=1"
+# The vendor L3 partition probe issues an unconditional monitor call even
+# without PSCI or OP-TEE nodes. FEL boots have no resident monitor.
+ARGS = (
+    "earlycon=uart8250,mmio32,0x02600000 console=ttyAS0,115200 clk_ignore_unused "
+    "rdinit=/init mem=128M cma=8M loglevel=7 maxcpus=1 cpuidle.off=1 cpufreq.off=1 "
+    "initcall_blacklist=sunxi_l3_cache_partition_init"
+)
 
 
 def check(ok, message):
@@ -34,7 +40,10 @@ def tool(name):
     return str(local) if local.is_file() else shutil.which(name) or name
 
 
-def prepare():
+def prepare(source="fel"):
+    filenames = {"fel":"fel.dtb", "sd":"linux.dtb", "nand":"nand.dtb",
+                 "nand-sd":"dev.dtb", "fel-sd":"felsd.dtb"}
+    args = ARGS + " ethergull_source=" + source
     # Reuse the existing RAM boot manifest verification and staging bounds.
     stage = runpy.run_path(str(ROOT / "scripts/stage-ram.py"))
     (dt_addr, tree), (kernel_addr, kernel) = stage["images"]()
@@ -62,6 +71,9 @@ def prepare():
                   f"reservation conflicts with Linux staging window: {node}")
 
         # Direct FEL boot has no resident PSCI monitor or OP-TEE firmware.
+        # With auto_print enabled the MMC driver stops the console during
+        # power-up and can route UART0 to the card slot. Keep PB9/PB10.
+        put("-t s", "/soc@3000000/auto_print@54321", "status", "disabled")
         put("-r", "/psci", "/firmware/optee", "/cpus/idle-states")
         put("-d", "/__symbols__", "CPU_SLEEP", "CLUSTER_SLEEP")
         for index in range(4):
@@ -69,13 +81,13 @@ def prepare():
             put("-d", cpu, "enable-method", "cpu-idle-states")
             if index:
                 put("-t s", cpu, "status", "disabled")
-        put("-p -t s", "/chosen", "bootargs", ARGS)
-        check(get("/chosen", "bootargs") == ARGS, "bootargs missing")
+        put("-p -t s", "/chosen", "bootargs", args)
+        check(get("/chosen", "bootargs") == args, "bootargs missing")
         check("psci" not in get("/").splitlines(), "PSCI still present")
         check("optee" not in get("/firmware").splitlines(), "OP-TEE still present")
         tree = path.read_bytes()
         validate(kernel, tree)
-        path.replace(out / "linux.dtb")
+        path.replace(out / filenames[source])
     print(f"ARM boot plan: r0=0 r1=0xffffffff r2={DTB:#x} pc={KERNEL:#x}")
     return ((DTB, tree), (KERNEL, kernel))
 
@@ -117,7 +129,8 @@ def rehearse(code, images):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--rehearse", type=Path)
+    cli.add_argument("--source", choices=["sd","nand","nand-sd","fel","fel-sd"], default="sd")
     args = cli.parse_args()
-    images = prepare()
+    images = prepare(args.source)
     if args.rehearse:
         rehearse(args.rehearse.read_bytes(), images)

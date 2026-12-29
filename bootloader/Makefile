@@ -28,7 +28,7 @@ $(OUT)/stage1.raw: $(OUT)/stage1.elf
 $(OUT)/stage1.bin: $(OUT)/stage1.raw image.py
 	$(PYTHON) image.py pack $< $@
 
-verify: $(OUT)/stage1.bin $(OUT)/probe.bin $(OUT)/fel.bin $(OUT)/ddr.bin $(OUT)/memtest.bin $(OUT)/stage2.bin $(OUT)/chain.bin
+verify: $(OUT)/stage1.bin $(OUT)/probe.bin $(OUT)/fel.bin $(OUT)/ddr.bin $(OUT)/memtest.bin $(OUT)/stage2.bin $(OUT)/chain.bin $(OUT)/launch.bin
 	$(PYTHON) image.py verify $<
 
 test: verify
@@ -84,7 +84,7 @@ $(OUT)/chain.elf: fel.S ddr.c chain.c uart.c uart.h fel.ld Makefile $(OUT)/stage
 $(OUT)/chain.bin: $(OUT)/chain.elf
 	$(OBJCOPY) -O binary $< $@
 
-# Deliberately separate from every board image and USB command.
+# Extract just the entry instructions for offline rehearsal.
 $(OUT)/linux-entry.o: linux-entry.S Makefile | $(OUT)
 	$(CC) $(ARCH) -c $< -o $@
 
@@ -94,3 +94,119 @@ $(OUT)/linux-entry.bin: $(OUT)/linux-entry.o
 .PHONY: linux-plan
 linux-plan: $(OUT)/linux-entry.bin
 	$(PYTHON) -B linux_handoff.py --rehearse $<
+
+# Launched explicitly after the returning chain has completed.
+$(OUT)/launch.elf: fel.S launch.c linux-entry.S uart.c uart.h fel.ld Makefile | $(OUT)
+	$(CC) $(CFLAGS) -ffunction-sections -nostdlib -static \
+	    -Wl,--build-id=none,--gc-sections,--defsym,linux_launch=1,-T,fel.ld \
+	    fel.S launch.c linux-entry.S uart.c -o $@
+
+$(OUT)/launch.bin: $(OUT)/launch.elf
+	$(OBJCOPY) -O binary $< $@
+
+# Returning SDHC reader for a stopped NAND U-Boot console.
+$(OUT)/sd.elf: sd.c uart.c uart.h Makefile | $(OUT)
+	$(CC) $(CFLAGS) -ffunction-sections -nostdlib -static \
+	    -Wl,--build-id=none,--gc-sections,-e,sd_main,--section-start=.entry=0x42800000,-Ttext=0x42801000 \
+	    sd.c uart.c -o $@
+
+.PHONY: sd
+sd: $(OUT)/sd.elf
+	$(OBJCOPY) -O binary $< $(OUT)/sd.bin
+
+$(OUT)/nand.elf: fel.S nand.c fel.ld Makefile | $(OUT)
+	$(CC) $(CFLAGS) -nostdlib -static \
+	    -Wl,--build-id=none,--defsym,linux_launch=1,-T,fel.ld fel.S nand.c -o $@
+
+.PHONY: nand
+nand: $(OUT)/nand.elf
+	$(OBJCOPY) -O binary $< $(OUT)/nand.bin
+
+DIRECT := boot_sd.c sd.c linux-entry.S uart.c
+DIRECT_FLAGS := $(CFLAGS) -mno-unaligned-access -DDIRECT_BOOT -ffunction-sections \
+                -nostdlib -static -Wl,--build-id=none,--gc-sections
+
+$(OUT)/direct.elf: entry.S ddr.c $(DIRECT) uart.h sram.ld Makefile | $(OUT)
+	$(CC) $(DIRECT_FLAGS) -Wl,-T,sram.ld entry.S ddr.c $(DIRECT) -o $@
+
+$(OUT)/direct.bin: $(OUT)/direct.elf image.py
+	$(OBJCOPY) -O binary $< $(OUT)/direct.raw
+	$(PYTHON) -B image.py pack $(OUT)/direct.raw $@
+
+$(OUT)/rehearse.elf: fel.S $(DIRECT) uart.h fel.ld Makefile | $(OUT)
+	$(CC) $(DIRECT_FLAGS) -DFEL_REHEARSAL \
+	    -Wl,--defsym,sd_launch=1,-T,fel.ld fel.S $(DIRECT) -o $@
+
+$(OUT)/rehearse.bin: $(OUT)/rehearse.elf
+	$(OBJCOPY) -O binary $< $@
+
+.PHONY: direct
+direct: $(OUT)/direct.bin $(OUT)/rehearse.bin
+	$(PYTHON) -B image.py verify $(OUT)/direct.bin
+
+.PHONY: test-direct
+test-direct: direct
+	$(PYTHON) -B test_direct.py $(OUT) $(NM)
+
+# Separate experimental NAND target. Never insert this into an SD boot gap.
+$(OUT)/permanent.elf: entry.S ddr.c $(DIRECT) nand.c selection.c selection.h uart.h sram.ld Makefile | $(OUT)
+	$(CC) $(DIRECT_FLAGS) -DNAND_BOOT -Wl,-T,sram.ld entry.S ddr.c $(DIRECT) nand.c selection.c -o $@
+
+$(OUT)/permanent.bin: $(OUT)/permanent.elf image.py
+	$(OBJCOPY) -O binary $< $(OUT)/permanent.raw
+	$(PYTHON) -B image.py pack $(OUT)/permanent.raw $@
+
+.PHONY: permanent
+permanent: $(OUT)/permanent.bin
+	$(PYTHON) -B image.py verify $<
+	$(PYTHON) -B bundle.py
+
+.PHONY: test-selection
+test-selection: permanent
+	$(PYTHON) -B test_selection.py
+
+.PHONY: audit
+audit: $(OUT)/audit.bin
+$(OUT)/audit.bin: fel.S audit.c nand.c selection.c selection.h fel.ld Makefile | $(OUT)
+	$(CC) $(DIRECT_FLAGS) -DNAND_BOOT -DAUDIT -Wl,--defsym,audit_launch=1,--defsym,sd_launch=1,-T,fel.ld \
+	    fel.S audit.c nand.c selection.c -o $(OUT)/audit.elf
+	$(OBJCOPY) -O binary $(OUT)/audit.elf $@
+
+.PHONY: test-audit
+test-audit: audit
+	$(PYTHON) -B test_audit.py $(OUT) $(NM)
+
+# Optional compatibility reader pins only explicitly supplied local images.
+.PHONY: compatibility
+compatibility: permanent
+	$(PYTHON) -B compat.py $(OUT)/compat_data.h ../out/boot.img $(REFERENCE)
+	$(CC) $(DIRECT_FLAGS) -DNAND_BOOT -DPINNED_ANDROID -I$(OUT) -Wl,-T,sram.ld \
+	    entry.S ddr.c $(DIRECT) nand.c selection.c compat.c -o $(OUT)/compat.elf
+	$(OBJCOPY) -O binary $(OUT)/compat.elf $(OUT)/compat.raw
+	$(PYTHON) -B image.py pack $(OUT)/compat.raw $(OUT)/compat.bin
+
+.PHONY: rehearse-selection
+rehearse-selection: compatibility
+	$(CC) $(DIRECT_FLAGS) -DNAND_BOOT -DPINNED_ANDROID -I$(OUT) \
+	    -Wl,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld fel.S rehearse_selection.c uart.c \
+	    sd.c selection.c compat.c nand.c -o $(OUT)/select.elf
+	$(OBJCOPY) -O binary $(OUT)/select.elf $(OUT)/select.bin
+
+.PHONY: test-compat
+test-compat: compatibility
+	$(PYTHON) -B test_selection.py ../out/boot.img $(REFERENCE)
+
+.PHONY: test-override
+test-override: rehearse-selection
+	$(PYTHON) -B test_sd_override.py $(OUT) $(NM)
+
+.PHONY: nand-bench
+nand-bench: compatibility
+	$(CC) $(DIRECT_FLAGS) -DNAND_BOOT -DNAND_BENCH -DPINNED_ANDROID -I$(OUT) \
+	    -Wl,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld fel.S nand_bench.c uart.c \
+	    selection.c compat.c nand.c -o $(OUT)/nand-bench.elf
+	$(OBJCOPY) -O binary $(OUT)/nand-bench.elf $(OUT)/nand-bench.bin
+
+.PHONY: test-nand-bench
+test-nand-bench: nand-bench
+	$(PYTHON) -B test_nand_bench.py $(OUT) $(NM)

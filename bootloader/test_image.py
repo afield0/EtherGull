@@ -94,6 +94,56 @@ class ImageTests(unittest.TestCase):
         self.assertIn("00048bfc B stage_status", table)
         self.assertRegex(table, r"00049000 [AT] stack_top")
 
+    def test_selected_preflight(self):
+        from launch import preflight
+        regs = {0x02002c0c: 0x10001, 0x03120004: 1, 0x44000bfc: 0x45470500,
+                0x0260000c: 3, 0x02003304: 0x01000100, 0x02002d0c: 0x10001,
+                0x04020000: 0xa0000000, 0x04020018: 0x2351}
+
+        def read(command, addr, size):
+            return struct.pack("<I", regs.get(addr, 0))
+
+        preflight(None, read, selected=True)
+        with self.assertRaises(ValueError):
+            preflight(None, read)
+        for addr, bit in [(0x04020000, 5), (0x04020018, 31), (0x02002d1c, 0)]:
+            regs[addr] = regs.get(addr, 0) | (1 << bit)
+            with self.assertRaises(ValueError):
+                preflight(None, read, selected=True)
+            regs[addr] &= ~(1 << bit)
+
+    @unittest.skipUnless(emulate, "make emulate requires Python unicorn")
+    def test_launch(self):
+        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+        from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_CPSR,
+                                       UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)
+        start, dtb, kernel = 0x44001000, 0x43000000, 0x43100000
+        for valid in (False, True):
+            cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+            tx, _ = console(cpu)
+            cpu.mem_map(start-4096, 8192)
+            cpu.mem_map(dtb, 4096)
+            cpu.mem_map(kernel, 4096)
+            cpu.mem_map(0x02003000, 4096)
+            cpu.mem_write(0x02003304, struct.pack("<I", 0x01000100))
+            cpu.mem_write(start, (Path(directory) / "launch.bin").read_bytes())
+            cpu.mem_write(0x44000bfc, struct.pack("<I", 0x45470500))
+            cpu.mem_write(kernel+36, struct.pack("<III", 0x016f2818, 0, 9028696))
+            cpu.mem_write(dtb, struct.pack(">I", 0xd00dfeed if valid else 0))
+            cpu.reg_write(UC_ARM_REG_LR, start+4096)
+            stop = kernel if valid else start+4096
+            cpu.emu_start(start, stop, count=10000)
+            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), stop)
+            self.assertEqual(cpu.mem_read(0x02003304, 4),
+                             struct.pack("<I", 0x100 if valid else 0x01000100))
+            if valid:
+                self.assertEqual(cpu.reg_read(UC_ARM_REG_CPSR) & 0xff, 0xd3)
+                regs = [cpu.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)]
+                self.assertEqual(regs, [0, 0xffffffff, dtb])
+                self.assertIn(b"EtherGull Linux entry=", tx)
+            else:
+                self.assertEqual(tx, b"")
+
     @unittest.skipUnless(emulate, "make emulate requires Python unicorn")
     def test_stage2(self):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
@@ -170,7 +220,7 @@ class ImageTests(unittest.TestCase):
 
         code = (Path(directory) / name).read_bytes()
         self.assertLessEqual(len(code), 0x1bfc)
-        for failure in (0, 2, 3, 4, 5, 6):
+        for failure in (0, 2, 3, 4, 5, 6, "retry"):
             with self.subTest(failure=failure):
                 cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
                 cpu.mem_map(0x48000, 8192)
@@ -178,14 +228,17 @@ class ImageTests(unittest.TestCase):
                 cpu.mem_map(0x02002000, 4096)
                 cpu.mem_map(0x03000000, 4096)
                 cpu.mem_map(0x07010000, 4096)
+                cpu.mem_map(0x07090000, 4096)
                 cpu.mem_map(0x03110000, 0x28000)
                 cpu.mem_map(0x03604000, 4096)
                 cpu.mem_map(0x03606000, 4096)
                 tx, _ = console(cpu, lcr=0)
-                if failure in (0, 6):
+                if failure in (0, 6, "retry"):
                     cpu.mem_map(0x40000000, 0x8000000)
                 def put(addr, value):
                     cpu.mem_write(addr, struct.pack("<I", value))
+                rtc = 0 if not failure else 0x12345ffb
+                put(0x070901f4, rtc)
                 put(0x49bf8, 0x1234abcd)
                 put(0x02002c0c, 1)
                 put(0x020020a0, 0xb8216310)
@@ -195,7 +248,8 @@ class ImageTests(unittest.TestCase):
 
                 def respond(cpu, access, addr, size, val, data):
                     word = int.from_bytes(cpu.mem_read(addr, 4), "little")
-                    if addr == 0x3130000 and failure != 2 and word & 0x80000000:
+                    if (addr == 0x3130000 and failure != 2 and word & 0xa0000000 == 0xa0000000
+                            and (failure != "retry" or word & 0x08000000)):
                         put(addr, word | 0x10000000)
                     if addr == 0x3120010:
                         put(addr, word & 0x7fffffff)
@@ -213,6 +267,10 @@ class ImageTests(unittest.TestCase):
                 cpu.emu_start(0x48000, 0x4a000, count=15000000)
                 self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), 0x4a000)
                 self.assertEqual(cpu.reg_read(UC_ARM_REG_SP), 0x68000)
+                self.assertEqual(cpu.mem_read(0x070901f4, 4), struct.pack("<I", (rtc & ~0xff1) | 0xb4))
+                self.assertEqual(tx.count(b"DDR PLL timeout"), {2: 2, "retry": 1}.get(failure, 0))
+                if failure == "retry":
+                    failure = 0
                 status = 0x45470400 | failure
                 if name == "chain.bin" and not failure:
                     status = 0x45470600

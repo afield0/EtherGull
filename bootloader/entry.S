@@ -34,6 +34,9 @@ reset:
     strlo   r2, [r0], #4
     blo     1b
     bl      stage1
+#ifdef DIRECT_BOOT
+    bl      boot_sd
+#endif
     dsb     sy
 .global stopped
 stopped:

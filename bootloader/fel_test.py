@@ -99,11 +99,16 @@ def run(command, console, code, ddr=False, block=None, stage2=False, payload=Non
         write(original)
         check(page() == original, "RAM restore failed, reset the board")
         raise RuntimeError("upload mismatch, execution cancelled")
-    console.reset_input_buffer()
+    if console is None:
+        check(chain, "USB-only operation requires the nonce-checked chain")
+    else:
+        console.reset_input_buffer()
     try:
         print("RAM upload verified, executing", flush=True)
         command("exe", address)
-        if memtest:
+        if console is None:
+            output = b""
+        elif memtest:
             output = b""
             try:
                 console.timeout = 120
@@ -120,14 +125,15 @@ def run(command, console, code, ddr=False, block=None, stage2=False, payload=Non
             print("UART", output, flush=True)
         after = page()
     except subprocess.SubprocessError:
-        print("Last UART output", console.read(128))
+        if console is not None:
+            print("Last UART output", console.read(128))
         raise
     write(original)
     check(page() == original, "RAM restore failed, reset the board")
     status, = struct.unpack_from("<I", after, offset)
     report = f"FEL returned, RAM restored, stage_status={status:#010x}, UART={output!r}"
     check(after[:offset] == staged[:offset], "unexpected code or padding change")
-    check(status == expected and output.endswith(banner), "FEL test failed. " + report)
+    check(status == expected and (console is None or output.endswith(banner)), "FEL test failed. " + report)
     if chain:
         result = read_ram(command, DRAM, SIZE)
         check(result[:len(payload)] == payload, "DRAM code mismatch")
@@ -179,6 +185,8 @@ def usb_sweep(command):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--boot-linux", action="store_true",
+                      help="leave FEL and start Linux from verified Phase 6 RAM contents")
     mode.add_argument("--chain", action="store_true", help="initialize DDR and call embedded stage2 on fresh FEL reset")
     mode.add_argument("--stage2", action="store_true", help="run the returning DRAM probe after --ddr or --usb-sweep")
     mode.add_argument("--usb-sweep", action="store_true", help="overwrite and verify all DDR via FEL after --ddr")
@@ -207,7 +215,7 @@ def main():
     print(version.decode(errors="replace").strip())
     match = re.search(rb"AWUSBFEX soc=([0-9a-fA-F]+)", version)
     check(match and int(match[1], 16) == int(args.soc, 16), "unexpected FEL device")
-    if args.ddr or args.memtest or args.usb_sweep or args.stage2 or args.chain:
+    if args.ddr or args.memtest or args.usb_sweep or args.stage2 or args.chain or args.boot_linux:
         check(int(match[1], 16) == 0x1922 and b"scratchpad=00068000" in version,
               "unexpected Lume ROM")
     if args.usb_sweep:
@@ -222,6 +230,10 @@ def main():
         name = "chain.bin"
     binary = Path(__file__).resolve().parents[1] / "build/bootloader" / name
     with serial.Serial(args.port, 115200, timeout=2, exclusive=True) as port:
+        if args.boot_linux:
+            from launch import boot
+            boot(command, read_ram, port)
+            return
         code = binary.read_bytes()
         if args.memtest:
             verify_ddr(command)

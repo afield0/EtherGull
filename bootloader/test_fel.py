@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import fel_test as fel
 import linux_handoff
+import launch
 
 
 class TransferTests(unittest.TestCase):
@@ -75,8 +76,30 @@ class TransferTests(unittest.TestCase):
         fel.run(command, self.console, self.code, payload=payload)
         self.assertEqual(self.commands.count("exe"), 1)
         self.assertEqual(self.page, self.original)
+        fel.run(command, None, self.code, payload=payload)
+        self.assertEqual(self.page, self.original)
         with self.assertRaisesRegex(RuntimeError, "wrong embedded"):
             fel.run(command, self.console, self.code, payload=b"other")
+
+    def test_boot_evidence(self):
+        line = (b"EtherGull Linux entry=43100000 dtb=43000000\r\n"
+                b"[ 0.000000] Kernel command line: earlycon=uart8250,mmio32,0x02600000\n")
+        self.assertFalse(launch.reached_login(line))
+        self.assertTrue(launch.reached_login(line + b"ethergull login:"))
+        for failure in (b"HELLO! BOOT0", b"U-Boot 2023", b"Kernel panic"):
+            self.assertFalse(launch.reached_login(line + failure + b"ethergull login:"))
+
+    def test_peripheral_guard(self):
+        regs = {0x02002c0c: 0x10001, 0x03120004: 1, 0x44000bfc: 0x45470500,
+                0x0260000c: 3, 0x02003304: 0x1000100}
+        def read(command, address, size):
+            return struct.pack("<I", regs.get(address, 0))
+        launch.preflight(None, read)
+        for addr in (0x02002704, 0x02002d0c, 0x0200341c):
+            regs[addr] = 0x10001
+            with self.assertRaisesRegex(ValueError, "active peripheral"):
+                launch.preflight(None, read)
+            del regs[addr]
 
     def test_linux_headers(self):
         kernel = bytes(36) + struct.pack("<III", 0x016f2818, 0, 48)
