@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bin=build/dev/eg-lcd
-build/br/host/bin/arm-linux-gcc -std=gnu11 -Wall -Wextra -Werror -Os -s \
+build/br/host/bin/arm-linux-gcc -std=gnu11 "-DEG_VERSION=\"$(scripts/firmware-version.sh)\"" -Wall -Wextra -Werror -Os -s \
     src/lcd.c src/pattern.c src/graphics.c src/screen.c src/link.c src/decode.c src/listen.c src/diagnostics.c \
     -lpcap -lgpiod -o "$bin"
 hash=$(sha256sum "$bin" | cut -d' ' -f1)

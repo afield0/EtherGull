@@ -38,8 +38,8 @@ void draw_pattern(uint8_t frame[FRAME_BYTES])
 {
     for (int y = 0; y < HEIGHT; ++y) {
         for (int x = 0; x < WIDTH; ++x) {
-            uint16_t color = bars[x / 40];
-            if (y >= 172 && y < 196) {
+            uint16_t color = bars[x * 8 / WIDTH];
+            if (y >= HEIGHT-68 && y < HEIGHT-44) {
                 unsigned v = x * 31 / (WIDTH-1);
                 color = (v << 11) | ((v * 63 / 31) << 5) | v;
             }

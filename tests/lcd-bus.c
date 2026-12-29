@@ -121,7 +121,10 @@ static void verify(void)
     uint8_t expected[FRAME_BYTES];
     draw_pattern(expected);
     assert(released && index_in_sequence == (int)sizeof(commands));
-    assert(!memcmp(received, expected, sizeof(received)));
+    for (int y=0; y<HEIGHT; ++y)
+        for (int x=0; x<WIDTH; ++x)
+            assert(!memcmp(received + 2*((WIDTH-1-x)*HEIGHT+y),
+                           expected + 2*(y*WIDTH+x), 2));
 }
 
 int main(int argc, char **argv)

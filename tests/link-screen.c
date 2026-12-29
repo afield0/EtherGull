@@ -35,7 +35,16 @@ static void update(Links *links, enum Carrier a, enum Carrier b, int expected)
 
 int main(int argc, char **argv)
 {
-    Links links = {0};
+    assert(!strcmp(boot_source("rootfs ethergull_source=nand-sd quiet"), "NAND / SD"));
+    assert(!strcmp(boot_source("ethergull_source=nand\n"), "NAND / NAND"));
+    assert(!strcmp(boot_source("ethergull_source=uboot-nand"), "U-BOOT / NAND"));
+    assert(!strcmp(boot_source("ethergull_source=fel"), "FEL / USB"));
+    assert(!strcmp(boot_source("ethergull_source=sdx"), "UNKNOWN"));
+    assert(!strcmp(boot_source("xethergull_source=sd"), "UNKNOWN"));
+    assert(!strcmp(boot_source("ethergull_source=sd ethergull_source=nand"), "UNKNOWN"));
+    assert(!strcmp(boot_source("quiet -- ethergull_source=sd"), "UNKNOWN"));
+    Links links = {.boot=boot_source("ethergull_source=sd")};
+    assert(!strcmp(links.boot, "SD / SD"));
     update(&links, MISSING, MISSING, 0);
     update(&links, DOWN, DOWN, 0);
     links.ports[0].mbps = 1000;

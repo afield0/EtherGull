@@ -19,7 +19,7 @@ scripts/build-internet.sh
 scripts/kernel.sh
 # Stage the module built against this kernel, then relink the embedded archive.
 mkdir -p build/modules/usr/bin
-"$br/host/bin/arm-linux-gcc" -std=gnu11 -Wall -Wextra -Werror -Os -s \
+"$br/host/bin/arm-linux-gcc" -std=gnu11 "-DEG_VERSION=\"$(scripts/firmware-version.sh)\"" -Wall -Wextra -Werror -Os -s \
     src/lcd.c src/pattern.c src/graphics.c src/screen.c src/link.c src/decode.c src/listen.c src/diagnostics.c -lpcap -lgpiod -o build/modules/usr/bin/eg-lcd
 make -C "$br" -j8 BR2_ROOTFS_OVERLAY="$PWD/firmware/overlay $PWD/build/modules"
 KERNEL_SRC="$PWD/build/sdk/kernel/linux-5.10-origin"

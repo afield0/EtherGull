@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include <stdint.h>
-enum { WIDTH = 320, HEIGHT = 240, FRAME_BYTES = WIDTH * HEIGHT * 2 };
+enum { WIDTH = 240, HEIGHT = 320, FRAME_BYTES = WIDTH * HEIGHT * 2 };
 typedef struct { uint8_t data[FRAME_BYTES]; } Surface;
 typedef void (*Region)(const Surface *, int x, int y, int w, int h);
 void rect(Surface *, int x, int y, int w, int h, uint16_t color);

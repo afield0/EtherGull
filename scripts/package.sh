@@ -34,7 +34,7 @@ size=$(stat -c %s out/zImage)
 (( $(stat -c %s out/lume.dtb) <= 0x40000 ))
 raw=$(stat -c %s build/kernel/arch/arm/boot/Image)
 (( 0x8000 + raw + size + 0x100000 < 0x2000000 ))
-mkbootimg --header_version 2 --pagesize 2048 --board sun8i_arm --cmdline "loglevel=4" \
+mkbootimg --header_version 2 --pagesize 2048 --board sun8i_arm --cmdline "loglevel=4 ethergull_source=uboot-nand" \
     --base 0x40000000 --kernel_offset 0x8000 --dtb_offset 0x2000000 \
     --kernel out/zImage --dtb out/lume.dtb -o out/boot.img
 # Stay below the Lume's logical boot partition as well as its UBI capacity.

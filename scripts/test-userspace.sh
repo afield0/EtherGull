@@ -43,14 +43,14 @@ from pathlib import Path
 import struct, sys
 raw = Path(sys.argv[1]).read_bytes()
 frame = struct.unpack(">76800H", raw)
-assert frame[120*320+20:121*320:40] == (0xffff,0xffe0,0x07ff,0x07e0,0xf81f,0xf800,0x001f,0)
-for y in range(240):
-    assert frame[y*320] == frame[y*320+319] == 0xffff
-    if 0 < y < 239:
-        assert frame[y*320+1] == frame[y*320+318] == 0
-assert set(frame[:320]+frame[-320:]) == {0xffff}
-labels = {tuple(frame[y*320+x+i*320:y*320+x+i*320+33] for i in range(21))
-          for x in [10,277] for y in [10,209]}
+assert frame[120*240+15:121*240:30] == (0xffff,0xffe0,0x07ff,0x07e0,0xf81f,0xf800,0x001f,0)
+for y in range(320):
+    assert frame[y*240] == frame[y*240+239] == 0xffff
+    if 0 < y < 319:
+        assert frame[y*240+1] == frame[y*240+238] == 0
+assert set(frame[:240]+frame[-240:]) == {0xffff}
+labels = {tuple(frame[y*240+x+i*240:y*240+x+i*240+33] for i in range(21))
+          for x in [10,197] for y in [10,289]}
 assert len(labels) == 4
 print("LCD pattern OK: RGB565, bars, border, four distinct corners")
 PY

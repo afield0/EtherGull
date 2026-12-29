@@ -17,27 +17,59 @@ static void errors(Surface *s, int center_x, int64_t count)
     char buf[16] = "--";
     if (count > 999999999) snprintf(buf, sizeof(buf), "999999999+");
     else if (count >= 0) snprintf(buf, sizeof(buf), "%lld", (long long)count);
-    center(s, center_x, 209, count > 999999 ? 2 : 3, count > 0 ? AMBER : ICE, buf);
+    center(s, center_x, 288, count > 999999999 ? 1 : count > 999999 ? 2 : 3, count > 0 ? AMBER : ICE, buf);
+}
+
+// The card can provide a profile even when the kernel came from NAND.
+const char *boot_source(const char *cmdline)
+{
+    static const struct { const char *tag, *label; } paths[] = {
+        {"sd", "SD / SD"}, {"nand-sd", "NAND / SD"}, {"nand", "NAND / NAND"},
+        {"uboot-nand", "U-BOOT / NAND"}, {"uboot-sd", "U-BOOT / SD"},
+        {"sdtest", "U-BOOT / SD"}, {"uboot-ram", "U-BOOT / RAM"},
+        {"fel", "FEL / USB"}, {"fel-sd", "FEL / SD"}
+    };
+    const char *prefix = "ethergull_source=";
+    const char *label = NULL;
+    while (*cmdline) {
+        cmdline += strspn(cmdline, " \t\r\n");
+        size_t n = strcspn(cmdline, " \t\r\n");
+        if (n == 2 && !strncmp(cmdline, "--", 2)) break;
+        if (!strncmp(cmdline, prefix, strlen(prefix))) {
+            if (label) return "UNKNOWN";
+            label = "UNKNOWN";
+            const char *value = cmdline + strlen(prefix);
+            for (size_t i=0; i<sizeof(paths)/sizeof(paths[0]); ++i)
+                if (n == strlen(prefix)+strlen(paths[i].tag) &&
+                    !strncmp(value, paths[i].tag, strlen(paths[i].tag)))
+                    label = paths[i].label;
+        }
+        cmdline += n;
+    }
+    return label ? label : "UNKNOWN";
 }
 
 static void header(Surface *s, const Links *links)
 {
     rect(s, 0, 0, WIDTH, HEIGHT, NAVY);
-    rect(s, 0, 0, WIDTH, 37, PANEL);
+    rect(s, 0, 0, WIDTH, 42, PANEL);
+    const char *boot = links->boot ? links->boot : "UNKNOWN";
+    text_at(s, 10, 29, 1, MUTED, EG_VERSION);
+    text_at(s, WIDTH-10-text_width(boot,1), 29, 1, CYAN, boot);
     // A gull in flight.
     for (int i = 0; i < 12; ++i) {
         int rise = (i*i)/14;
-        rect(s, 10+i, 12+rise, 3, 3, CYAN);
-        rect(s, 34-i, 12+rise, 3, 3, CYAN);
+        rect(s, 10+i, 6+rise, 3, 3, CYAN);
+        rect(s, 34-i, 6+rise, 3, 3, CYAN);
     }
-    text_at(s, 44, 11, 2, ICE, "ETHERGULL");
+    text_at(s, 44, 5, 2, ICE, "ETHERGULL");
     for (int i = 0; i < 2; ++i) {
-        int x = 172 + 74*i;
+        int x = 157 + 42*i;
         enum Carrier state = links->ports[i].state;
         uint16_t c = state == UP ? MINT : state == DOWN ? AMBER : MUTED;
-        rect(s, x, 15, 6, 6, c);
-        text_at(s, x+11, 11, 2, links->active == i ? ICE : MUTED, i ? "ETH1" : "ETH0");
-        if (links->active == i) rect(s, x-3, 34, 63, 3, c);
+        rect(s, x, 9, 6, 6, c);
+        text_at(s, x+9, 9, 1, links->active == i ? ICE : MUTED, i ? "ETH1" : "ETH0");
+        if (links->active == i) rect(s, x-3, 22, 38, 2, c);
     }
 }
 
@@ -46,69 +78,65 @@ void draw_links(Surface *s, const Links *links)
     header(s, links);
     const Port *p = &links->ports[links->active];
     if (p->state == UP) {
-        center(s, 160, 48, 2, MINT, "LINK UP");
+        center(s, 120, 73, 2, MINT, "LINK UP");
         if (p->mbps && p->mbps <= 1000) {
             char buf[8];
             snprintf(buf, sizeof(buf), "%u", p->mbps);
-            int width = text_width(buf, 8);
-            int x = (WIDTH - width - 12 - text_width("Mbps", 3))/2;
-            text_at(s, x, 72, 8, ICE, buf);
-            text_at(s, x+width+12, 107, 3, MINT, "Mbps");
-        } else center(s, 160, 87, 3, ICE, "SPEED UNKNOWN");
+            center(s, 120, 96, 8, ICE, buf);
+            center(s, 120, 163, 2, MINT, "Mbps");
+        } else center(s, 120, 119, 2, ICE, "SPEED UNKNOWN");
     } else {
         int down = p->state == DOWN;
-        center(s, 160, 59, 4, down ? AMBER : MUTED, down ? "NO LINK" : "WAITING");
-        center(s, 160, 106, 2, ICE, down ? "CONNECT ETHERNET" : "CHECKING PORTS");
+        center(s, 120, 94, 4, down ? AMBER : MUTED, down ? "NO LINK" : "WAITING");
+        center(s, 120, 143, 2, ICE, down ? "CONNECT ETHERNET" : "CHECKING PORTS");
     }
-    rect(s, 12, 141, 296, 1, RULE);
+    rect(s, 12, 190, WIDTH-24, 1, RULE);
     const char *duplex = p->full == ON ? "FULL DUPLEX" : p->full == OFF ? "HALF DUPLEX" : "DUPLEX --";
     const char *autoneg = p->autoneg == ON ? "AUTO NEG ON" : p->autoneg == OFF ? "AUTO NEG OFF" : "AUTO NEG --";
-    center(s, 80, 153, 2, p->full == OFF ? AMBER : ICE, duplex);
-    center(s, 240, 153, 2, ICE, autoneg);
-    rect(s, 0, 178, WIDTH, 62, PANEL);
-    rect(s, 159, 149, 1, 21, RULE);
-    rect(s, 159, 188, 1, 42, RULE);
-    center(s, 80, 186, 2, MUTED, "RX ERRORS");
-    center(s, 240, 186, 2, MUTED, "TX ERRORS");
-    errors(s, 80, p->rx_errors);
-    errors(s, 240, p->tx_errors);
+    center(s, 120, 202, 2, p->full == OFF ? AMBER : ICE, duplex);
+    center(s, 120, 227, 2, ICE, autoneg);
+    rect(s, 0, 252, WIDTH, 68, PANEL);
+    rect(s, 119, 261, 1, 48, RULE);
+    center(s, 60, 262, 2, MUTED, "RX ERRORS");
+    center(s, 180, 262, 2, MUTED, "TX ERRORS");
+    errors(s, 60, p->rx_errors);
+    errors(s, 180, p->tx_errors);
 }
 
-// Limit long IDs to two rows. Keep the suffix, which often identifies the jack.
+// Limit long IDs to three rows. Keep the suffix, which often identifies the jack.
 static void field(Surface *s, int y, const char *value)
 {
-    char buf[51] = {0};
+    char buf[55] = {0};
     size_t size = strlen(value);
-    if (size > 50) snprintf(buf, sizeof(buf), "%.23s...%.24s", value, value+size-24);
+    if (size > 54) snprintf(buf, sizeof(buf), "%.25s...%.26s", value, value+size-26);
     else memcpy(buf, value, size);
     for (char *p=buf; *p; ++p) {
         int c = toupper((unsigned char)*p);
         *p = isalnum(c) || strchr(" .:/_-()+", c) ? c : '?';
     }
-    if (size > 25) {
-        text_at(s, 10, y+17, 2, ICE, buf+25);
-        buf[25] = 0;
+    for (int i=2; i>=0; --i) {
+        if (buf[18*i]) text_at(s, 10, y+18*i, 2, ICE, buf+18*i);
+        buf[18*i] = 0;
     }
-    text_at(s, 10, y, 2, ICE, buf);
 }
 
 void draw_neighbor(Surface *s, const Links *links, const Neighbor *ad)
 {
     header(s, links);
     int lldp = ad->protocol == LLDP;
-    text_at(s, 10, 46, 2, MINT, lldp ? "LLDP NEIGHBOR" : "CDP NEIGHBOR");
-    field(s, 68, ad->name);
-    rect(s, 10, 105, 300, 1, RULE);
-    text_at(s, 10, 115, 2, MUTED, "PORT");
+    text_at(s, 10, 48, 2, MINT, lldp ? "LLDP NEIGHBOR" : "CDP NEIGHBOR");
+    field(s, 73, ad->name);
+    rect(s, 10, 133, WIDTH-20, 1, RULE);
+    text_at(s, 10, 143, 2, MUTED, "PORT");
     char vlan[24];
     const char *label = lldp ? "PVID" : "NATIVE VLAN";
     if (ad->vlan) snprintf(vlan, sizeof(vlan), "%s %u", label, ad->vlan);
     else snprintf(vlan, sizeof(vlan), "%s --", label);
-    text_at(s, 310-text_width(vlan,2), 115, 2, CYAN, vlan);
-    field(s, 137, ad->port);
-    rect(s, 0, 176, WIDTH, 64, PANEL);
-    text_at(s, 10, 184, 2, MUTED, ad->management || !ad->address[0] ? "MANAGEMENT IP" : "ADVERTISED IP");
-    field(s, 204, ad->address[0] ? ad->address : "--");
+    text_at(s, WIDTH-10-text_width(vlan,1), 147, 1, CYAN, vlan);
+    field(s, 166, ad->port);
+    rect(s, 0, 227, WIDTH, 93, PANEL);
+    text_at(s, 10, 237, 2, MUTED, ad->management || !ad->address[0] ? "MANAGEMENT IP" : "ADVERTISED IP");
+    field(s, 259, ad->address[0] ? ad->address : "--");
 }
 
 #include "diagnostics.h"
@@ -116,16 +144,16 @@ void draw_neighbor(Surface *s, const Links *links, const Neighbor *ad)
 
 static void row(Surface *s,int n,const char *key,const char *value)
 {
-    int y=78+n*27;
-    if (n%2==0) rect(s,0,y-6,320,26,PANEL);
+    int y=76+n*41;
+    if (n%2==0) rect(s,0,y-4,WIDTH,41,PANEL);
     text_at(s,10,y,2,MUTED,key);
     if (!*value) value="--";
-    int scale=text_width(value,2)+text_width(key,2)>292?1:2;
+    int scale=text_width(value,2)>WIDTH-20?1:2;
     int color=!strcmp(value,"FAIL") || !strcmp(value,"NO REPLY") ||
               !strcmp(value,"ERROR") || !strcmp(value,"NO-ANSWER") ||
               !strcmp(value,"POSSIBLE") || !strcmp(value,"CERT") || !strcmp(value,"CLOCK") || !strcmp(value,"TIMEOUT") ? AMBER :
               (!strcmp(value,"PASS") || !strcmp(value,"NONE")) ? MINT : ICE;
-    text_at(s,310-text_width(value,scale),y+(scale==1?3:0),scale,color,value);
+    text_at(s,WIDTH-10-text_width(value,scale),y+18+(scale==1?3:0),scale,color,value);
 }
 
 static const char *match(const char *wanted,const char *got)
@@ -142,7 +170,7 @@ void draw_diag(Surface *s,const Links *links,const Diagnostics *d,const Listener
     const char *mode=!strcmp(d->mode,"development")?"DEV":!strcmp(d->mode,"active")?"ACTIVE":
                      !strcmp(d->mode,"silent")?"SILENT":"WAIT";
     text_at(s,10,48,2,MINT,titles[page]);
-    text_at(s,310-text_width(mode,2),48,2,CYAN,mode);
+    text_at(s,WIDTH-10-text_width(mode,2),48,2,CYAN,mode);
     const Neighbor *a=lookup(&l->cache,LLDP,now),*b=lookup(&l->cache,CDP,now);
     char x[64]="", y[16]="", z[16]="";
     if (a && a->vlan) snprintf(y,sizeof(y),"%u",a->vlan);
@@ -202,12 +230,12 @@ void draw_diag(Surface *s,const Links *links,const Diagnostics *d,const Listener
         row(s,5,"CAPTURE",l->handle?"ON":"RETRY");
         break;
     case IPV6:
-        text_at(s,10,73,2,MUTED,l->ra_until>now?"RA PREFIX":"RA NOT SEEN");
-        field(s,92,l->ra_until>now && *l->prefix?l->prefix:"--");
-        text_at(s,10,128,2,MUTED,"SLAAC");
-        field(s,147,*d->global?d->global:"--");
-        text_at(s,10,183,2,MUTED,"DHCPV6");
-        field(s,202,*d->dhcp6?d->dhcp6:d->v6 && d->selected?"WAIT":"OFF");
+        text_at(s,10,76,2,MUTED,l->ra_until>now?"RA PREFIX":"RA NOT SEEN");
+        field(s,96,l->ra_until>now && *l->prefix?l->prefix:"--");
+        text_at(s,10,155,2,MUTED,"SLAAC");
+        field(s,175,*d->global?d->global:"--");
+        text_at(s,10,234,2,MUTED,"DHCPV6");
+        field(s,254,*d->dhcp6?d->dhcp6:d->v6 && d->selected?"WAIT":"OFF");
         break;
     case INDUSTRIAL: {
         const char *names[]={"PROFINET","ETHERCAT","GOOSE","TCP 502","ENIP PORTS"};

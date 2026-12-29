@@ -85,7 +85,7 @@ def main():
             send(port, addr, data)
     print("RAM verified. At the U-Boot prompt use:")
     print(f"fdt addr {DTB:x} 40000")
-    print("setenv bootargs console=ttyAS0,115200 clk_ignore_unused rdinit=/init mem=128M cma=8M loglevel=4")
+    print("setenv bootargs console=ttyAS0,115200 clk_ignore_unused rdinit=/init mem=128M cma=8M loglevel=4 ethergull_source=uboot-ram")
     print(f"bootz {KERNEL:x} - {DTB:x}")
 
 

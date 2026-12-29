@@ -154,21 +154,26 @@ static void init_panel(uint8_t orientation)
 
 static void send_region(const Surface *s, int x, int y, int w, int h)
 {
-    unsigned right = x+w-1, bottom = y+h-1;
-    command(0x2a, (uint8_t[]){x >> 8, x, right >> 8, right}, 4);
-    command(0x2b, (uint8_t[]){y >> 8, y, bottom >> 8, bottom}, 4);
+    // Keep the tested landscape panel settings. The old left edge is now
+    // the top, so the panel scans each portrait column from top to bottom.
+    unsigned left = y, right = y+h-1, top = WIDTH-x-w, bottom = WIDTH-x-1;
+    command(0x2a, (uint8_t[]){left >> 8, left, right >> 8, right}, 4);
+    command(0x2b, (uint8_t[]){top >> 8, top, bottom >> 8, bottom}, 4);
     command(0x2c, NULL, 0);
     uint8_t buf[3840];
-    int row_bytes = 2*w;
-    while (h > 0) {
-        int rows = sizeof(buf)/row_bytes;
-        if (rows > h) rows = h;
-        for (int i = 0; i < rows; ++i)
-            memcpy(buf+i*row_bytes, s->data+2*((y+i)*WIDTH+x), row_bytes);
-        transfer(buf, NULL, rows*row_bytes);
-        h -= rows;
-        y += rows;
+    size_t n = 0;
+    for (int col = x+w-1; col >= x; --col) {
+        for (int row = y; row < y+h; ++row) {
+            const uint8_t *pixel = s->data + 2*(row*WIDTH+col);
+            buf[n++] = pixel[0];
+            buf[n++] = pixel[1];
+            if (n == sizeof(buf)) {
+                transfer(buf, NULL, n);
+                n = 0;
+            }
+        }
     }
+    if (n) transfer(buf, NULL, n);
 }
 
 static void show_first(uint8_t orientation)
@@ -177,8 +182,8 @@ static void show_first(uint8_t orientation)
     command(0x29, NULL, 0);
     delay_ms(20);
     set_line(BL, 1);
-    printf("320x240 RGB565, requested %u Hz, MADCTL %02x. Ctrl-C to stop.\n",
-           speed, orientation);
+    printf("%dx%d RGB565, requested %u Hz, MADCTL %02x. Ctrl-C to stop.\n",
+           WIDTH, HEIGHT, speed, orientation);
 }
 
 static void boot_marker(const char *event)
@@ -203,7 +208,14 @@ static void live(void)
         events = -1;
     }
     struct pollfd watch = {.fd = events, .events = POLLIN};
-    Links links = {0};
+    char command_line[4096] = "";
+    FILE *cmdline = fopen("/proc/cmdline", "r");
+    if (cmdline) {
+        if (!fgets(command_line, sizeof(command_line), cmdline)) command_line[0] = 0;
+        fclose(cmdline);
+    }
+    Links links = {.boot = boot_source(command_line)};
+    printf("EtherGull %s bootloader / kernel: %s\n", EG_VERSION, links.boot);
     Diagnostics diag[2] = {0};
     Listener listeners[2] = {0};
     int64_t page_start = 0;
@@ -268,9 +280,8 @@ static void live(void)
             draw_links(&next,&links);
             const char *badge=!strcmp(d->mode,"active")?"ACTIVE":
                 !strcmp(d->mode,"development")?"DEV":!strcmp(d->mode,"silent")?"SILENT":"WAIT";
-            if (p->state==UP) text_at(&next,10,48,2,0x455f,badge);
-            else text_at(&next,10,41,2,0x455f,badge);
-            if (!strcmp(d->source,"INVALID")) text_at(&next,231,42,2,0xfe28,"SD ERR");
+            text_at(&next,10,48,2,0x455f,badge);
+            if (!strcmp(d->source,"INVALID")) text_at(&next,160,48,2,0xfe28,"SD ERR");
         }
         if (initial || (page!=last_drawn && !strcmp(d->mode,"development"))) {
             printf("eth%d mode=%s page=%d ip=%s server=%s lease=%u loss=%s dns=%s slaac=%d dhcp6=%d ra=%d ncsi=%s web=%s\n",

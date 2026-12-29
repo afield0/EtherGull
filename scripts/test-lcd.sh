@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-cc=(build/br/host/bin/arm-linux-gcc -std=gnu11 -Wall -Wextra -Werror -Os)
+cc=(build/br/host/bin/arm-linux-gcc -std=gnu11 "-DEG_VERSION=\"$(scripts/firmware-version.sh)\"" -Wall -Wextra -Werror -Os)
 "${cc[@]}" -Dmain=lcd_main -c src/lcd.c -o "$tmp/lcd.o"
 "${cc[@]}" tests/lcd-bus.c "$tmp/lcd.o" src/pattern.c src/graphics.c src/screen.c src/link.c src/decode.c src/listen.c src/diagnostics.c -lpcap \
     -Wl,--wrap=open,--wrap=ioctl,--wrap=nanosleep -o "$tmp/mock"
