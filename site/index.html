@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>EtherGull · SD card configuration</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f7;color:#112d3d;font:16px/1.5 system-ui,sans-serif}
+header{background:#0a2335;color:white}header div,main{max-width:1050px;margin:auto;padding:22px 28px}
+header div,.row{display:flex;align-items:center;gap:14px}header strong{font-size:22px;letter-spacing:-.6px}header small{margin-left:auto;color:#9ccad6}
+h1{margin:12px 0 22px;font-size:clamp(26px,4vw,38px);letter-spacing:-1px}h2,legend{font-weight:700;font-size:17px;padding:0;margin:0 0 10px}
+main>div{display:grid;grid-template-columns:1.4fr 1fr;gap:22px;align-items:start}
+form,aside{background:white;border:1px solid #dbe4e7;border-radius:16px;padding:24px}
+fieldset{padding:0;border:none;min-width:0;margin:0 0 20px}fieldset:last-child{margin:0}
+.choices,.fields{display:flex;gap:6px;flex-wrap:wrap}.choices label,.fields label{flex:1}
+.choices input{position:absolute;opacity:0}.choices span,button{display:block;padding:10px 13px;text-align:center;border-radius:9px;font-weight:650;cursor:pointer;background:#eaf0f3}
+.choices input:checked+span{background:#0c5261;color:white}.choices input:focus-visible+span,:focus-visible{outline:3px solid #129fb6;outline-offset:2px}
+p{margin:8px 0;color:#4b6674;font-size:14px}.row{justify-content:space-between;padding:8px 0;border-bottom:1px solid #eff3f4}
+.row input{width:21px;height:21px;accent-color:#007666;cursor:pointer}.row:has(input:disabled){color:#6a7c83}
+.fields{gap:12px}.fields label{font-size:14px;min-width:95px}.fields label:last-child{flex:1.35;min-width:140px}
+select,input[type=text]{padding:10px;margin-top:5px;border:1px solid #b7c9cf;border-radius:8px;background:white;width:100%;font:inherit;color:inherit}
+[aria-invalid=true]{outline:2px solid #b53416}aside{background:#0b2639;color:white;padding:24px;position:sticky;top:16px}
+pre{color:#a0f3db;font:16px/1.6 ui-monospace,monospace;padding:18px;background:#061b2a;border-radius:10px;min-height:204px;white-space:pre-wrap}
+button{border:0;font:inherit;font-weight:650;background:#69efcf;color:#082438;width:100%}button:disabled{cursor:default;opacity:.5}
+aside p{color:#c4d6de}#notice{color:#ffdb9b}#error{color:#ffb598}aside h2{font-family:monospace}
+footer{font-size:14px;color:#476374;margin:18px 0}summary{cursor:pointer;font-weight:600}
+@media(max-width:750px){main>div{grid-template-columns:1fr}header div,main{padding:16px}form,aside{padding:18px}.choices span{padding:9px;font-size:14px}header small{font-size:11px}}
+</style>
+<header><div><svg viewBox="0 0 60 32" width="52" aria-hidden="true"><path d="M3 7Q18 6 30 23Q42 6 57 7" fill="none" stroke="#69efcf" stroke-width="6" stroke-linecap="round"/></svg><strong>EtherGull</strong><small>LUME · 0.1.0 RC1</small></div></header>
+<main><h1>SD card configuration</h1>
+<div>
+<form id="settings" autocomplete="off" novalidate>
+<fieldset><legend>Operating mode</legend>
+<div class="choices">
+<label><input type="radio" name="mode" value="active" checked><span>Active</span></label>
+<label><input type="radio" name="mode" value="silent"><span>Silent</span></label>
+<label><input type="radio" name="mode" value="development"><span>Development</span></label>
+</div>
+<p id="description"></p></fieldset>
+<fieldset><legend>Ethernet data</legend>
+<label class="row">Port 1 · PoE (eth0)<input name="eth0" type="checkbox" checked></label>
+<label class="row">Port 2 · Non-PoE (eth1)<input name="eth1" type="checkbox" checked></label>
+<p>Turn off port 1 to keep PoE power while testing port 2.</p></fieldset>
+<fieldset><legend>Network checks</legend>
+<label class="row">Gateway ping and DNS<input name="checks" type="checkbox" checked></label>
+<label class="row">Internet and captive portal<input name="internet" type="checkbox" checked></label>
+<label class="row">IPv6 address assignment<input name="ipv6" type="checkbox" checked></label></fieldset>
+<fieldset><legend>Expected results · optional</legend>
+<div class="fields">
+<label>Speed (Mb/s)<select name="speed"><option value="">Any</option><option>10</option><option>100</option><option>1000</option></select></label>
+<label>VLAN ID<input name="vlan" type="text" inputmode="numeric" placeholder="1–4094"></label>
+<label>IPv4 gateway<input name="gateway" type="text" placeholder="192.0.2.1"></label>
+</div><p>These values are used for comparison only.</p></fieldset>
+</form>
+<aside><h2>ethergull.ini</h2>
+<pre id="preview"></pre>
+<p id="error" role="alert"></p><p id="notice" role="status"></p>
+<button form="settings" id="download">Download ethergull.ini</button>
+<p>Replace the file at the root of the first FAT32 partition. Keep the exact filename. Insert the card before powering on.</p>
+<p><strong>Check the mode on the LCD.</strong> An undetected card defaults to Active. Verify Silent before connecting to a restricted network.</p>
+</aside>
+</div>
+<footer>Generated locally in your browser. No settings are uploaded.
+<details><summary>SSH access</summary><p>For Active or Development, place one OpenSSH Ed25519 public key in a separate file named <code>ssh.pub</code> beside the INI. This enables the <code>gull</code> account with passwordless sudo. Keep your private key off the card.</p></details></footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), form=$('settings'), f=form.elements;
+function render(){
+  const mode=f.mode.value, dev=mode==='development', silent=mode==='silent';
+  const disabled=!f.eth1.checked && !f.eth0.checked;
+  const passive=silent || disabled || (dev&&!f.eth1.checked);
+  $('description').textContent={
+    active:'Requests DHCP on one enabled jack. Port 2 wins if both have link when selected.',
+    silent:'Listens on enabled jacks. Suppresses address requests and active probes.',
+    development:'Runs active tests only on port 2. Port 1 can still listen when enabled.'
+  }[mode];
+  f.checks.disabled=f.ipv6.disabled=passive;
+  f.internet.disabled=passive||!f.checks.checked;
+  const lines=['mode='+mode];
+  for(const key of ['eth0','eth1','checks','internet','ipv6']){
+    const box=f[key];
+    lines.push(key+'='+(box.checked&&!box.disabled?'yes':'no'));
+  }
+  const problems=[];
+  for(const key of ['speed','vlan','gateway']){
+    const val=f[key].value.trim();
+    const good=!val || (key==='vlan'?/^[1-9][0-9]{0,3}$/.test(val)&&+val<=4094:
+      key==='gateway'?val.split('.').length===4&&val.split('.').every(n=>/^(0|[1-9][0-9]{0,2})$/.test(n)&&+n<=255):
+      ['10','100','1000'].includes(val));
+    f[key].setAttribute('aria-invalid',String(!good));
+    if(!good) problems.push(key==='vlan'?'Use a VLAN from 1 to 4094.':'Enter a valid IPv4 address.');
+    else if(val) lines.push(key+'='+val);
+  }
+  $('notice').textContent=disabled?'Both data interfaces will stay off.':dev&&!f.eth1.checked?'Port 2 is off. Development cannot run active tests.':'';
+  $('error').textContent=problems.join(' ');
+  $('preview').textContent=lines.join('\n')+'\n';
+  $('download').disabled=problems.length>0;
+  return !problems.length;
+}
+form.addEventListener('input',render);
+form.addEventListener('submit',e=>{
+  e.preventDefault();
+  if(!render())return;
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([$('preview').textContent],{type:'text/plain'}));
+  link.download='ethergull.ini';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+});
+render();
+</script>
+</html>
