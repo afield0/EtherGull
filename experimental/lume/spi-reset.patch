@@ -1,0 +1,10 @@
+--- a/drivers/spi/spi-sun6i.c
++++ b/drivers/spi/spi-sun6i.c
+@@ -15,0 +16 @@
++#include <linux/iopoll.h>
+@@ -304,0 +306,5 @@
++	/* T153: wait for both resets to cross into the slow SPI clock domain. */
++	if (readl_poll_timeout_atomic(sspi->base_addr + SUN6I_FIFO_CTL_REG, reg,
++				      !(reg & (SUN6I_FIFO_CTL_RF_RST | SUN6I_FIFO_CTL_TF_RST)),
++				      1, 100))
++		return -ETIMEDOUT;

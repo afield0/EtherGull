@@ -5,6 +5,10 @@ export PATH=/sbin:/bin:/usr/bin
 /bin/busybox mount -t proc proc /proc
 /bin/busybox mount -t sysfs sysfs /sys
 /bin/busybox --install -s /bin
+# Quiet boots retain the kernel log. Export just the clock and SMP evidence.
+if grep -qw loglevel=4 /proc/cmdline; then
+    dmesg | grep -E '24.00MHz .phys.|EtherGull native SMP ready|Brought up 1 node|WARNING:|BUG:|detected stall'
+fi
 /bin/busybox uname -a
 /bin/busybox head -3 /proc/meminfo
 echo "Lume CPUs $(/bin/busybox cat /sys/devices/system/cpu/online)"

@@ -18,18 +18,17 @@ def manifest(images):
     return ''.join(f'{hashlib.sha256(data).hexdigest()}  {addr:#x}\n' for addr,data in images)
 
 
-def boot(command, read_ram, upload, console, log_path=None, *, lab=False):
+def boot(command, read_ram, upload, console, log_path=None, *, lab=False, fast=False, stage_card=False):
     import serial
     from launch import ENTRY, enter, preflight
     preflight(command, read_ram)
     if lab:
         import lab_boot
-        # This DT describes only the ROM clock profile. No PLL changes.
-        for addr, expected in ((0x02002340,0xb8001400), (0x08140018,0x03000000),
-                               (0x08140020,13)):
-            check(int.from_bytes(read_ram(command,addr,4),'little')==expected,
-                  'lab requires the 480 MHz FEL clock profile')
-        images = lab_boot.pair()
+        lab_boot.check_clocks(lambda addr: int.from_bytes(read_ram(command,addr,4),'little'),fast)
+        images = lab_boot.pair(fast=fast)
+        if stage_card:
+            from lab_media import staging
+            images = staging(images)
         check(log_path, 'lab boot requires a separate log')
     else:
         images = pair()

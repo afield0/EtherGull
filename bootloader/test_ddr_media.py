@@ -7,7 +7,7 @@ from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP,
                                UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)
 
-out, nm, pins = map(Path, sys.argv[1:])
+out, nm, pins = map(Path, sys.argv[1:4])
 symbols = {name:int(addr,16) for addr,kind,name in
            (line.split() for line in subprocess.check_output(
                [nm,'--defined-only',out/'ddr-media.elf'],text=True).splitlines())
@@ -24,7 +24,7 @@ def damaged(data):
     return data[:-1] + bytes([data[-1]^1])
 
 
-def run(sd, flash, expected):
+def run(sd, flash, expected, lab=None):
     cpu = Uc(UC_ARCH_ARM,UC_MODE_ARM)
     cpu.mem_map(entry,0x4000)
     cpu.mem_write(entry,code)
@@ -56,6 +56,9 @@ def run(sd, flash, expected):
     if expected:
         dt = (out/'dev.dtb' if expected==1 else pins/'nand.dtb').read_bytes()
         z = (out.parent.parent/'out/zImage' if expected==1 else pins/'zImage').read_bytes()
+        if lab:
+            dt = (lab/'nand.dtb').read_bytes()
+            z = (lab/'zImage').read_bytes()
         assert cpu.mem_read(tree,len(dt))==dt and cpu.mem_read(kernel,len(z))==z
     else:
         assert not any(cpu.mem_read(tree,40)) and not any(cpu.mem_read(kernel,48))
@@ -66,3 +69,15 @@ run(b'',nand,2)
 run(damaged(card),nand,2)
 run(b'',damaged(nand),0)
 print('Embedded ARM selector verified SD override, NAND fallback and corrupt media refusal')
+
+if sys.argv[4:] == ['lab']:
+    lab = out.parent/'upstream/images/fast'
+    assert code == (pins/'ddr-media.bin').read_bytes()
+    assert rom == (pins/'ddr-selector.bin').read_bytes()
+    candidate = (lab/'nand-candidate.bin').read_bytes()
+    assert len(candidate) <= 80 * 126976
+    run(b'',candidate,2,lab)
+    run(b'',damaged(candidate),0)
+    run(b'',(lab/'EGLAB.BIN').read_bytes(),0)
+    run(card,candidate,1)
+    print('Pinned ARM selector accepted 6.18 NAND, refused bad CRC and wrong route, honored 5.10 SD override')

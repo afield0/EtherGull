@@ -218,6 +218,11 @@ static int load(const struct volume *v, const char *name, u32 *dest, u32 limit, 
 
 #ifdef NAND_BOOT
 #include "selection.h"
+#ifdef LAB_CARD
+#define SD_PAYLOAD "EGLAB   BIN"
+#else
+#define SD_PAYLOAD "EGDEV   BIN"
+#endif
 int sd_override(byte *dest)
 {
     struct volume v;
@@ -227,7 +232,7 @@ int sd_override(byte *dest)
 #if defined(DDR_SELECTOR) && defined(SD_ONLY)
         uart_puts("SD mounted\r\n");
 #endif
-        int n=load(&v,"EGDEV   BIN",(u32 *)dest,CAPACITY,1);
+        int n=load(&v,SD_PAYLOAD,(u32 *)dest,CAPACITY,1);
         if (n) return n;
     }
     // Reset both host and card before retrying with single-sector CMD17.
@@ -236,7 +241,7 @@ int sd_override(byte *dest)
     uart_puts("SD mounted\r\n");
 #endif
     uart_puts("SD one-bit retry\r\n");
-    return load(&v,"EGDEV   BIN",(u32 *)dest,CAPACITY,0);
+    return load(&v,SD_PAYLOAD,(u32 *)dest,CAPACITY,0);
 }
 #else
 #ifdef FEL_REHEARSAL

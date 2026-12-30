@@ -10,8 +10,9 @@ from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
 import image
 
 out = Path(sys.argv[1])
-trial = sys.argv[3:] == ['sd-trial']
-loader = 'fel-card' if trial else 'fast-card'
+lab = sys.argv[3:] == ['lab']
+trial = lab or sys.argv[3:] == ['sd-trial']
+loader = 'ddr-card' if lab else 'fel-card' if trial else 'fast-card'
 selector = 'card-media' if trial else loader
 symbols = {name: int(addr, 16) for addr, _, name in
            (line.split() for line in subprocess.check_output(
@@ -32,13 +33,14 @@ def run(card, damage):
     assert code == (out/(loader+'.bin')).read_bytes()
     cpu.mem_write(0x40000, code)
 
-    if trial:
+    if trial and not lab:
         cpu.mem_map(0,4096)
         for request in (0, 0x5a, 0):
             cpu.mem_write(0x07090118, struct.pack('<I', request))
             cpu.emu_start(0x40000, 0x20, count=100)
             assert cpu.reg_read(UC_ARM_REG_PC) == 0x20
             assert not any(cpu.mem_read(0x07090118,4))
+    if trial:
         media = (out/'card-media.bin').read_bytes()
         assert media in (out/'ddr-card.bin').read_bytes()
         cpu.mem_map(0x440b0000,0x4000)
@@ -72,11 +74,17 @@ def run(card, damage):
         assert not any(cpu.mem_read(tree, 40)) and not any(cpu.mem_read(kernel,48))
         return
     for addr, filename in [(tree,'linux.dtb'), (kernel,'zImage')]:
-        expected = (out.parent/'sd'/filename).read_bytes()
+        if lab:
+            expected = (out.parent/'images/fast'/('sd.dtb' if addr==tree else 'zImage')).read_bytes()
+        else:
+            expected = (out.parent/'sd'/filename).read_bytes()
         assert cpu.mem_read(addr, len(expected)) == expected
 
 
-with (out.parent/('ethergull-fel-sd.img' if trial else 'ethergull-fast-sd.img')).open('rb') as card:
+img = out.parent/('ethergull-fel-sd.img' if trial else 'ethergull-fast-sd.img')
+if lab:
+    img = out.parent.parent/'ethergull-lab-sd.img'
+with img.open('rb') as card:
     run(card, False)
     run(card, True)
 print('Fast card FAT reads, payload comparison and corruption refusal passed')

@@ -16,6 +16,12 @@ if [[ ! -d $src ]]; then
         tar xf linux-6.18.71.tar.xz
     )
 fi
+# The zero-context patch is specific to the pinned upstream driver.
+spi=$src/drivers/spi/spi-sun6i.c
+if [[ $(sha256sum "$spi" | cut -d' ' -f1) == a16d0d59cee546542096c4ac299e511551ccf1634d25b81e6e5a8c73547ea1c4 ]]; then
+    patch --batch --forward -d "$src" -p1 <"$spec/spi-reset.patch"
+fi
+echo "02cf79c63fdd0106b56889d4ee1cd645bfef54cb90108e3f511808c3f57eb7a6  $spi" | sha256sum -c -
 export ARCH=arm CROSS_COMPILE="$PWD/build/br/host/opt/ext-toolchain/bin/arm-linux-"
 target=$PWD/build/br/target
 "$PWD/build/br/host/bin/arm-linux-gcc" -std=gnu11 '-DEG_VERSION="6.18 LAB"' -Wall -Wextra -Werror -Os -s \
@@ -65,3 +71,4 @@ make -s -C "$src" O="$obj" -j8 "CFLAGS_platsmp.o=-include $PWD/bootloader/lume_s
 dtc -I dts -O dtb -o "$lab/images/lume.dtb" "$spec/lume.dts"
 cp "$obj/arch/arm/boot/zImage" "$lab/images/"
 (cd "$lab/images" && sha256sum zImage lume.dtb >SHA256SUMS)
+python3 -B bootloader/lab_media.py

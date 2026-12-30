@@ -94,7 +94,7 @@ def main():
     parser.add_argument('--device', required=True)
     parser.add_argument('--tool', default='sunxi-fel')
     parser.add_argument('--sudo', action='store_true')
-    parser.add_argument('action', choices=['init', 'init933', 'identify', 'backup', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench', 'cpu-clock', 'cpu-snapshot', 'secondary', 'boot-smp', 'boot-lab', 'performance'])
+    parser.add_argument('action', choices=['init', 'init933', 'init-fast', 'identify', 'backup', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench', 'cpu-clock', 'cpu-snapshot', 'secondary', 'boot-smp', 'boot-lab', 'performance'])
     parser.add_argument('--core', type=int, choices=[1,2,3])
     parser.add_argument('--backup', type=Path)
     parser.add_argument('--expect', choices=['sd','nand'], help='fail if selection differs')
@@ -109,15 +109,18 @@ def main():
     parser.add_argument('--tuned', action='store_true', help='use bench Lume 100 MHz sample tap')
     parser.add_argument('--cache', action='store_true')
     parser.add_argument('--mhz', type=int, choices=[480,720,1008])
+    parser.add_argument('--stage-card', action='store_true', help='include the lab card files in RAM only')
     args = parser.parse_args()
+    if args.stage_card and (args.action!='boot-lab' or not args.fast):
+        parser.error('--stage-card requires boot-lab --fast')
     if args.log and (args.action not in ('boot-smp','boot-lab') or args.log.exists()):
         parser.error('--log requires boot-smp or boot-lab and a new path')
     if args.ddr_selector and not (args.fast and args.action=='select' and args.reference and args.expect=='nand'):
         parser.error('--ddr-selector requires select --fast --expect nand --reference')
     if (args.action=='secondary') != (args.core is not None):
         parser.error('secondary requires --core')
-    if args.fast and args.action not in ('select', 'boot-selected'):
-        parser.error('--fast requires select or boot-selected')
+    if args.fast and args.action not in ('select', 'boot-selected', 'boot-lab'):
+        parser.error('--fast requires select, boot-selected or boot-lab')
     if args.spi_mhz or args.dma or args.tuned:
         if not (args.action=='performance' and args.workload=='nand' and args.cache and args.spi_mhz):
             parser.error('SPI trials require performance --workload nand --cache --spi-mhz')
@@ -159,8 +162,9 @@ def main():
                 if port.in_waiting:
                     print(port.read(port.in_waiting).decode(errors='replace'))
         return
-    if args.action == 'init':
-        print(run(command, None, (OUT / 'chain.bin').read_bytes(),
+    if args.action in ('init','init-fast'):
+        chain = 'chain-fast.bin' if args.action=='init-fast' else 'chain.bin'
+        print(run(command, None, (OUT / chain).read_bytes(),
                   payload=(OUT / 'stage2.bin').read_bytes()))
         return
     for addr, mask, expected in [(0x02002c0c, 0x10001, 0x10001), (0x03120004, 7, 1),
@@ -172,7 +176,8 @@ def main():
         check(args.console, 'kernel launch requires --console')
         from launch import LoginTimeout
         try:
-            boot(command, read_ram, upload, args.console, args.log, lab=args.action=='boot-lab')
+            boot(command, read_ram, upload, args.console, args.log, lab=args.action=='boot-lab',
+                 fast=args.fast, stage_card=args.stage_card)
         except LoginTimeout as exc:
             print(exc)
             raise SystemExit(75) from exc

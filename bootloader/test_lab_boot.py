@@ -3,7 +3,8 @@
 from pathlib import Path
 import tempfile
 
-from lab_boot import IMAGES, pair, verify
+from lab_boot import IMAGES, check_clocks, pair, verify
+from lab_cycle import capture
 
 pair()
 with tempfile.TemporaryDirectory() as tmp:
@@ -30,7 +31,7 @@ EtherGull lab IO verified
 """
 verify(good)
 for broken in (good.replace(b'phys',b'virt'), good.replace(b'0-3',b'0'),
-               good.replace(b'6.18.71',b'5.10.198'), good+b'Kernel panic',
+               good.replace(b'6.18.71',b'5.10.198'), good+b'Kernel panic', good+b'SPI transfer failed',
                good+b'rcu: detected stall', good+b'WARNING:', good[10:], good+good, good.replace(b"backlight",b"dark"),
                good.replace(b"IO verified",b"IO missing")):
     try:
@@ -39,3 +40,21 @@ for broken in (good.replace(b'phys',b'virt'), good.replace(b'0-3',b'0'),
         continue
     raise AssertionError('accepted incomplete or invalid evidence')
 print('Lab checksum, kernel, SMP, timer and fault checks passed')
+
+pair(fast=True)
+for fast in (False, True):
+    regs = {0x02002340: 0xb8002a00 if fast else 0xb8001400,
+            0x08140018: 0x03000000, 0x08140020: 13,
+            0x03120100: 0x0e181f12 if fast else 0x090c100a,
+            0x03120064: 0x3800a4 if fast else 0x1d0054}
+    check_clocks(regs.get,fast)
+    for addr in regs:
+        try:
+            check_clocks(lambda a: regs[a] ^ int(a==addr), fast)
+        except ValueError:
+            continue
+        raise AssertionError('accepted wrong clock settings')
+cap = capture()
+cap.feed(b'DDR3 start\nFast SD / SD\n',1)
+cap.feed(good,2)
+assert cap.result()['login']==1

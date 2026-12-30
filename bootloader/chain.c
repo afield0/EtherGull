@@ -14,6 +14,12 @@ void chain(void)
     if (stage_status != 0x45470400)
         return; // Keep DDR diagnostics intact.
 
+#ifdef FAST_BOOT
+    /* Read the full PLL fraction on ARM. The FEL byte reader exposes
+     * only the low halfword at this PHY register. */
+    if ((WORD(0x03130004)&0x7ffffff0)!=0x600004d0 || (WORD(0x0313001c)&0x307))
+        return;
+#endif
     stage_status = 0x45470601;
     u32 control;
     __asm__ volatile("mrc p15, 0, %0, c1, c0, 0" : "=r"(control));

@@ -72,7 +72,7 @@ class Capture:
             if not 0 <= order[0] < order[1] < order[2]:
                 raise ValueError('missing source or invalid boot order')
         if 'login' in self.times and ('handoff' not in self.times or
-                                      self.data.find(b'ethergull login:') < self.data.find(self.markers['handoff'])):
+                                      self.data.find(self.markers['login']) < self.data.find(self.markers['handoff'])):
             raise ValueError('login without expected handoff')
 
     def phase_result(self):

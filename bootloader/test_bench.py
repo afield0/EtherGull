@@ -77,6 +77,12 @@ class Bench(unittest.TestCase):
             bench.run(self.args)
             self.assertIn('boot-lab',launch.call_args.args[0])
             self.assertNotIn('boot-smp',launch.call_args.args[0])
+            self.args.action = 'lab-fast'
+            bench.run(self.args)
+            steps = [call.args[0] for call in launch.call_args_list[-5:]]
+            self.assertIn('init-fast', steps[0])
+            self.assertEqual([step[-1] for step in steps[1:4]], ['480','720','1008'])
+            self.assertIn('--fast', steps[-1])
 
 
 if __name__ == '__main__':

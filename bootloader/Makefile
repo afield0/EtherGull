@@ -240,6 +240,14 @@ $(OUT)/chain933.bin: fel.S ddr.c chain.c uart.c uart.h fel.ld Makefile $(OUT)/st
 	    fel.S ddr.c chain.c uart.c -o $(OUT)/chain933.elf
 	$(OBJCOPY) -O binary $(OUT)/chain933.elf $@
 
+.PHONY: lab-clocks
+lab-clocks: $(OUT)/chain-fast.bin
+$(OUT)/chain-fast.bin: fel.S ddr.c chain.c uart.c uart.h fel.ld Makefile $(OUT)/stage2.bin
+	$(CC) $(CFLAGS) -DCHAIN -DFAST_BOOT -Wa,-I$(OUT) -nostdlib -static \
+	    -Wl,--build-id=none,--defsym,ddr_test=1,-T,fel.ld \
+	    fel.S ddr.c chain.c uart.c -o $(OUT)/chain-fast.elf
+	$(OBJCOPY) -O binary $(OUT)/chain-fast.elf $@
+
 .PHONY: test-performance
 test-performance: performance
 	$(PYTHON) -B test_performance.py $(OUT) $(NM)
@@ -360,7 +368,11 @@ fel-card: | $(OUT)
 	$(OBJCOPY) -O binary $(OUT)/fel-card.elf $(OUT)/fel-card.raw
 	$(PYTHON) -B image.py pack $(OUT)/fel-card.raw $(OUT)/fel-card.bin
 
-CARD_FLAGS := $(DIRECT_FLAGS) -DFAST_BOOT -DNAND_BOOT -DSD_ONLY -DDDR_SELECTOR
+.PHONY: lab-card
+lab-card:
+	$(MAKE) sd-trial OUT=../build/upstream/loader CARD_EXTRA=-DLAB_CARD
+
+CARD_FLAGS := $(DIRECT_FLAGS) $(CARD_EXTRA) -DFAST_BOOT -DNAND_BOOT -DSD_ONLY -DDDR_SELECTOR
 sd-trial: | $(OUT)
 	$(CC) $(CARD_FLAGS) -Wl,--defsym,fast_select_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
 	    fel.S rehearse_selection.c uart.c fast.c cache.S sd.c selection.c -o $(OUT)/card-media.elf
@@ -377,3 +389,12 @@ test-bench:
 	$(PYTHON) -B test_fast_card.py $(OUT) $(NM) sd-trial
 	$(PYTHON) -B test_fel_reset.py $(OUT) sd-trial
 	$(PYTHON) -B test_bench.py
+
+.PHONY: test-lab-card test-lab-nand
+test-lab-card:
+	$(PYTHON) -B test_fast_card.py ../build/upstream/loader $(NM) lab
+	$(PYTHON) -B test_fast.py ../build/upstream/loader $(NM) sd-trial
+	$(PYTHON) -B test_fel_reset.py ../build/upstream/loader sd-trial
+
+test-lab-nand: ddr-selector
+	$(PYTHON) -B test_ddr_media.py $(OUT) $(NM) "$(PINS)" lab
