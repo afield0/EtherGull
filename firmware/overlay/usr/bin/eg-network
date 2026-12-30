@@ -1,10 +1,15 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Called after both interfaces are up with IPv6 initially disabled.
+# Called after MAC setup with IPv6 initially disabled.
 choose_profile() {
     if [ ! -b /dev/mmcblk0 ]; then
         if [ ! -d /sys/class/mmc_host/mmc0 ] || [ -e /sys/class/mmc_host/mmc0/mmc0:* ]; then return 1; fi
-        echo 'active yes yes - - - DEFAULT yes'
+        if [ -f /etc/ethergull.ini ]; then
+            # Optional test profile supplied by a temporary FEL initramfs.
+            eg-profile /etc/ethergull.ini | sed 's/ CARD / RAM /'
+            return
+        fi
+        echo 'active yes yes - - - DEFAULT yes yes yes'
         return
     fi
     block=/dev/mmcblk0
@@ -22,16 +27,28 @@ choose_profile() {
         esac
         echo "$profile"
     else
-        echo 'silent no no - - - INVALID no'
+        echo 'silent no no - - - INVALID no no no'
     fi
     umount /mnt/profile
 }
 # The MMC host probes while the PHYs initialize. Wait through card debounce.
 sleep 1
-config=$(choose_profile) || config='silent no no - - - INVALID no'
-[ -n "$config" ] || config='silent no no - - - INVALID no'
+config=$(choose_profile) || config='silent no no - - - INVALID no no no'
+[ -n "$config" ] || config='silent no no - - - INVALID no no no'
 echo "$config" >/run/eg-profile
-read -r mode checks ipv6 speed vlan router source internet </run/eg-profile
+read -r mode checks ipv6 speed vlan router source internet eth0 eth1 </run/eg-profile
+configure_port() {
+    if [ "$2" = yes ]; then
+        ip link set dev "$1" up || return 1
+        rm -f "/run/eg-$1.disabled"
+    else
+        ip link set dev "$1" down || return 1
+        touch "/run/eg-$1.disabled"
+    fi
+}
+configure_port eth0 "$eth0" && configure_port eth1 "$eth1" || exit 1
+touch /run/ports-ready
+[ "$eth1" = yes ] || { [ "$mode" = active ] && [ "$eth0" = yes ]; } || exit 0
 case "$mode" in active|development) ;; *) exit 0;; esac
 up() {
     read -r carrier < "/sys/class/net/$1/carrier" && [ "$carrier" = 1 ]
@@ -41,8 +58,8 @@ wait_for_link() {
     # Back off when left unplugged. Profile selection must finish first.
     quick=50
     while :; do
-        if up eth1; then dev=eth1; return
-        elif [ "$mode" = active ] && up eth0; then dev=eth0; return
+        if [ "$eth1" = yes ] && up eth1; then dev=eth1; return
+        elif [ "$mode" = active ] && [ "$eth0" = yes ] && up eth0; then dev=eth0; return
         fi
         if [ "$quick" -gt 0 ]; then
             quick=$((quick-1))

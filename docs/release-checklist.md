@@ -13,12 +13,13 @@ Target a microSD-first public beta for the Luckfox Lume. Keep the NAND installer
 
 ## Hardware validation
 
-- [ ] Repeat SD and NAND starts with the exact release artifacts. Three card-free cold starts passed on the earlier bench loader.
+- [ ] Repeat SD and NAND starts with the exact release artifacts. Three [card-free starts](../experimental/lume/README.md#sdk-free-nand-validation) passed on the SDK-free NAND build from `ac3c0c3`.
 - [ ] Run 50 consecutive PoE cold starts and record failures or retries.
 - [ ] Exercise cable removal and reconnection, DHCP failure, missing gateway and Internet outage.
 - [ ] Verify Silent mode with an independent packet capture.
 - [ ] Check missing and malformed card configuration, default Active mode and card-key SSH access.
-- [ ] Test the non-PoE jack with a live cable on 6.18.
+- [x] Check non-PoE DHCP, SLAAC, LLDP, CDP, DNS and simulated connectivity on the [isolated bench](../tests/bench/) with eth0 disabled and PoE power.
+- [ ] Confirm public Internet and verified HTTPS on the non-PoE jack alone. Gigabit carrier passed with both jacks linked. Check LCD and network port selection after failover.
 - [ ] Repeat on another Lume if available.
 
 ## Later work

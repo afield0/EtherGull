@@ -3,7 +3,7 @@
 #include "graphics.h"
 #include "discovery.h"
 
-enum Carrier { MISSING, DOWN, UP };
+enum Carrier { MISSING, DOWN, UP, DISABLED };
 enum Setting { UNKNOWN, OFF, ON };
 typedef struct {
     enum Carrier state;

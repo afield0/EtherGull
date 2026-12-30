@@ -388,7 +388,7 @@ The two runs used the same installed NAND kernel. The FEL launch executed the re
 Build with a directory containing the installed loader’s archived `compat_data.h`, `boot.img`, `nand.dtb` and `zImage`. Use absolute paths for `PINS`. Prepare the current SD development bundle first.
 
 ```sh
-PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader test-ddr-selector PINS="$PWD/recovery/nand-lume-0402101560/production-c2c4bf70"
+PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader test-ddr-selector PINS="$PWD/recovery/nand-lume-BOARD/production-c2c4bf70"
 ```
 
 This separate target leaves the installed NAND and standard loader build unchanged. ARM emulation tests the copy, stack switch, guard failures and handoff with simulated peripherals. A second test executes the embedded selector with the archived NAND image and current SD bundle, including corrupted inputs.
@@ -455,7 +455,7 @@ Run `sh tests/eg-fel.sh` to exercise the Linux command with a mock RTC. The rese
 Use a fresh FEL reset with the card removed. The following one-way test ends the FEL session and attempts to boot Linux from the pinned NAND image. It overwrites SRAM and initializes DDR. Keep the serial console free and set `DEVICE` to the current FEL bus:device. Use `--tool` for a local sunxi-fel executable. If USB permissions require it, `--sudo` elevates only the FEL tool.
 
 ```sh
-PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader test-fel-reset PINS="$PWD/recovery/nand-lume-0402101560/production-c2c4bf70"
+PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader test-fel-reset PINS="$PWD/recovery/nand-lume-BOARD/production-c2c4bf70"
 python3 -B bootloader/fel_reset.py --device "$DEVICE" --log build/fel-reset.log
 ```
 
@@ -475,7 +475,7 @@ The 2026-12-29 bench migration used [boot0_update.py](boot0_update.py) and its d
 
 The bench upgrade uses `--upgrade-from` with the previous production directory and `--previous-sha256` with its archived `ddr-selector.bin` digest (or `fast.bin` for the older loader). The destination must match that previous loader, including the erased tail. The next allowed state is two old copies, then old in slot 0 and new in slot 1. Other pairs, incomplete writes and changed factory blocks stop the upgrade. Two independent snapshots must agree before each write.
 
-Use a candidate directory containing the matching `ddr-selector.bin` and `ddr-media.bin`. The FEL command `select --fast --ddr-selector --expect nand --reference PATH/boot.img --console /dev/ttyUSB0` runs the embedded selector. The host verifies the selected payload against the archived running build. The installer also compares the staged selector to the copy in the candidate before allowing a write.
+Use a candidate directory containing the matching `ddr-selector.bin` and `ddr-media.bin`. For the SDK-free build, use 480 MHz DDR (`init`) and the normal CPU steps. Test the update helper with `python3 -B bootloader/test_boot0_update.py --upstream-nand` after building the helper and the upstream loader. The read-only `install.py` action `select --fast --upstream-nand --expect nand --reference PATH/boot.eg01 --console /dev/ttyUSB0` uses the embedded EG01 reader and the exact archived bundle already installed. It needs no Android compatibility files. For the earlier pinned loader the FEL command `select --fast --ddr-selector --expect nand --reference PATH/boot.img --console /dev/ttyUSB0` runs the embedded selector. The host verifies the selected payload against the archived running build. The installer also compares the staged selector to the copy in the candidate before allowing a write.
 
 On this W25N02KV the observed cold power-on status bytes were `7c 19 00`. Read-only checks never change them. After validating the request and every destination byte, the FEL writer temporarily sets the volatile SR1 block protection to upper-half protection, verifies it and restores full protection before final readback. A failed register check stops the update. This is separate from the already unlocked `00 18 00` state seen after earlier factory boots. The standalone loader contains no flash writer.
 

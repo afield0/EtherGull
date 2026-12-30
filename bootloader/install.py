@@ -124,22 +124,27 @@ def main():
     parser.add_argument('--workload', choices=['ram','nand','sd'])
     parser.add_argument('--spi-mhz', type=int, choices=[24,48,60,80,96,100])
     parser.add_argument('--fast', action='store_true', help='use the cached selector or NAND handoff')
-    parser.add_argument('--ddr-selector', action='store_true', help='test the embedded DDR selector via FEL')
+    selectors = parser.add_mutually_exclusive_group()
+    selectors.add_argument('--upstream-nand', action='store_true', help='test the EG01-only NAND selector via FEL')
+    selectors.add_argument('--ddr-selector', action='store_true', help='test the embedded DDR selector via FEL')
     parser.add_argument('--dma', action='store_true')
     parser.add_argument('--tuned', action='store_true', help='use bench Lume 100 MHz sample tap')
     parser.add_argument('--cache', action='store_true')
     parser.add_argument('--mhz', type=int, choices=[480,720,1008,1200])
     parser.add_argument('--maintenance', action='store_true', help='FEL only: enable writes to the bench sys partition')
+    parser.add_argument('--profile', type=Path, help='temporary card-free FEL ethergull.ini')
     parser.add_argument('--stage-card', action='store_true', help='include the lab card files in RAM only')
     args = parser.parse_args()
+    if args.profile and (args.action!='boot-lab' or not args.fast or args.maintenance or args.stage_card):
+        parser.error('--profile requires boot-lab --fast without maintenance or card staging')
     if args.maintenance and (args.action!='boot-lab' or not args.fast or args.stage_card):
         parser.error('--maintenance requires boot-lab --fast without --stage-card')
     if args.stage_card and (args.action!='boot-lab' or not args.fast):
         parser.error('--stage-card requires boot-lab --fast')
     if args.log and (args.action not in ('boot-smp','boot-lab') or args.log.exists()):
         parser.error('--log requires boot-smp or boot-lab and a new path')
-    if args.ddr_selector and not (args.fast and args.action=='select' and args.reference and args.expect=='nand'):
-        parser.error('--ddr-selector requires select --fast --expect nand --reference')
+    if (args.ddr_selector or args.upstream_nand) and not (args.fast and args.action=='select' and args.reference and args.expect=='nand'):
+        parser.error('embedded selector requires select --fast --expect nand --reference')
     if (args.action=='secondary') != (args.core is not None):
         parser.error('secondary requires --core')
     if args.fast and args.action not in ('select', 'boot-selected', 'boot-lab'):
@@ -200,7 +205,7 @@ def main():
         from launch import LoginTimeout
         try:
             boot(command, read_ram, upload, args.console, args.log, lab=args.action=='boot-lab',
-                 fast=args.fast, stage_card=args.stage_card, maintenance=args.maintenance)
+                 fast=args.fast, stage_card=args.stage_card, maintenance=args.maintenance, profile=args.profile)
         except LoginTimeout as exc:
             print(exc)
             raise SystemExit(75) from exc
@@ -246,10 +251,12 @@ def main():
         return
     selector = 0x440b0000 if args.fast else 0x44010000
     if args.action == 'select':
-        code = (OUT/('fast-select.bin' if args.fast else 'select.bin')).read_bytes()
-        if args.ddr_selector:
-            code = (OUT/'ddr-media.bin').read_bytes()
-            check((OUT/'ddr-selector.bin').read_bytes().count(code)==1, 'selector not embedded')
+        if args.ddr_selector or args.upstream_nand:
+            folder = OUT.parent/'upstream-nand' if args.upstream_nand else OUT
+            code = (folder/'ddr-media.bin').read_bytes()
+            check((folder/'ddr-selector.bin').read_bytes().count(code)==1, 'selector not embedded')
+        else:
+            code = (OUT/('fast-select.bin' if args.fast else 'select.bin')).read_bytes()
         check(0 < len(code) < 0x2ff8, 'invalid selection helper')
         # Both selectors overwrite the same staged payloads. Invalidate any
         # earlier boot-selected authorization before running either helper.
@@ -288,14 +295,16 @@ def main():
             print(f'Selection returned {status:#x} in {time.monotonic()-start:.2f}s', flush=True)
         check(status in (0x45470b01,0x45470b02), 'no valid image')
         dev = status == 0x45470b01
-        tree = (OUT/('dev.dtb' if dev else 'nand.dtb')).read_bytes()
         source = 'sd' if dev else 'nand'
         check(not args.expect or args.expect == source,
               f'expected {args.expect}, selected {source}')
         if args.reference and not dev:
             ref = args.reference.read_bytes()
-            tree,kernel=nand_reference(ref,tree)
+            if args.upstream_nand:
+                check(ref.startswith(b'EG01'), 'upstream NAND requires an EG01 reference')
+            tree,kernel=nand_reference(ref,b'' if ref.startswith(b'EG01') else (OUT/'nand.dtb').read_bytes())
         else:
+            tree = (OUT/('dev.dtb' if dev else 'nand.dtb')).read_bytes()
             kernel = (ROOT/'out/zImage').read_bytes()
         from linux_handoff import validate
         validate(kernel,tree)

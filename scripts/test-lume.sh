@@ -10,6 +10,7 @@ python3 -B tests/boot-volume.py
 for t in profiles boot-profile card-ssh port-macs internet; do
     "tests/$t.sh"
 done
+sh tests/link-wait.sh
 scripts/test-lcd.sh
 
 # Run the actual ARM binaries embedded in the Linux image.

@@ -4,6 +4,8 @@
 #include <linux/sockios.h>
 #include <net/if.h>
 #include <stdio.h>
+#include <unistd.h>
+#include <string.h>
 #include <sys/ioctl.h>
 
 static int64_t value(int port, const char *key)
@@ -35,6 +37,10 @@ static Port sample(int i, int fd)
         snprintf(p.mac, sizeof(p.mac), "%02X:%02X:%02X:%02X:%02X:%02X",
                  a[0], a[1], a[2], a[3], a[4], a[5]);
     }
+    if (!access(i ? "/run/eg-eth1.disabled" : "/run/eg-eth0.disabled", F_OK)) {
+        p.state = DISABLED;
+        return p;
+    }
     if (p.state == MISSING) return p;
     req.ifr_data = (void *)&cmd;
     if (!ioctl(fd, SIOCETHTOOL, &req)) {
@@ -57,6 +63,8 @@ static Port sample(int i, int fd)
 int select_port(const Links *prev, const Port now[2])
 {
     int current = prev->active, other = current ^ 1;
+    if (now[current].state == DISABLED && now[other].state != DISABLED) return other;
+    if (now[other].state == DISABLED) return current;
     if (now[current].state == UP && prev->ports[current].state != UP) return current;
     if (now[other].state == UP &&
         (prev->ports[other].state != UP || now[current].state != UP)) return other;
@@ -68,6 +76,18 @@ void read_links(Links *links, int fd)
 {
     Port ports[2] = {sample(0, fd), sample(1, fd)};
     links->active = select_port(links, ports);
+    // Keep the displayed port aligned with DHCP while both links are up.
+    if (ports[0].state == UP && ports[1].state == UP) {
+        FILE *f = fopen("/run/eg-port", "r");
+        if (f) {
+            char name[8];
+            if (fgets(name, sizeof(name), f)) {
+                if (!strcmp(name, "eth0\n")) links->active = 0;
+                if (!strcmp(name, "eth1\n")) links->active = 1;
+            }
+            fclose(f);
+        }
+    }
     links->ports[0] = ports[0];
     links->ports[1] = ports[1];
 }

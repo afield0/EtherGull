@@ -16,12 +16,19 @@ sleep() {
     if [ "$sleeps" -eq 51 ]; then echo 1 > eth1/carrier; fi
     test "$sleeps" -le 51
 }
-mode=active
+mode=active eth0=yes eth1=yes
 sleeps=0
 echo 1 > eth0/carrier
 echo 1 > eth1/carrier
 wait_for_link
 test "$dev" = eth1
+eth1=no
+wait_for_link
+test "$dev" = eth0
+eth0=no eth1=yes
+wait_for_link
+test "$dev" = eth1
+eth0=yes
 echo 0 > eth1/carrier
 wait_for_link
 test "$dev" = eth0

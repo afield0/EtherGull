@@ -38,9 +38,7 @@ done
     eg-port-macs
     for iface in eth0 eth1; do
         echo 1 >"/proc/sys/net/ipv6/conf/$iface/disable_ipv6"
-        ip link set "$iface" up
     done
-    touch /run/ports-ready
     exec eg-network
 ) >/run/ethernet.log 2>&1 &
 # Let the shell and passive host capture work even when a device fails.
@@ -53,7 +51,7 @@ done
     test -f /run/ports-ready
     case "$(cat /run/eg-profile)" in
         *" CARD "*) test -b /dev/mmcblk0 ;;
-        "active yes yes - - - DEFAULT yes") test ! -b /dev/mmcblk0 ;;
+        "active yes yes - - - DEFAULT yes yes yes"|*" RAM "*) test ! -b /dev/mmcblk0 ;;
         *) exit 1 ;;
     esac
     test -c /dev/spidev1.0

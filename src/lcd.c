@@ -248,7 +248,7 @@ static void live(void)
             old.ports[1].state != links.ports[1].state ||
             old.ports[links.active].mbps != p->mbps) {
             printf("eth%d %s %u Mbps\n", links.active,
-                   p->state == UP ? "link up" : p->state == DOWN ? "no link" : "unavailable", p->mbps);
+                   p->state == UP ? "link up" : p->state == DOWN ? "no link" : p->state == DISABLED ? "disabled" : "unavailable", p->mbps);
             fflush(stdout);
         }
         struct timespec ts;

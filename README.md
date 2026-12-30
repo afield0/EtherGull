@@ -21,13 +21,13 @@ EtherGull also includes a board support project for the **Luckfox Lume (Allwinne
 
 **Try it on microSD.** Start with the [build prerequisites](experimental/lume/README.md#build-and-run), then [build the standalone 6.18 card](experimental/lume/README.md#standalone-microsd) with `--lab`. The lab image provides a root serial shell and runs active network tests by default. Use a trusted bench. Power off and remove the card to return to the installed system.
 
-**What’s been tested.** The PoE jack negotiated gigabit full duplex and passed DHCP, IPv6, switch discovery and Internet checks. After 9 hours 50 minutes on a 6.18 development build, the display was still refreshing, all four cores were online and the Ethernet counters showed zero link drops or packet errors. Both PHYs were detected. The second jack still needs a live cable test on 6.18.
+**What’s been tested.** The PoE jack negotiated gigabit full duplex and passed DHCP, IPv6, switch discovery and Internet checks. After 9 hours 50 minutes on a 6.18 development build, the display was still refreshing, all four cores were online and the Ethernet counters showed zero link drops or packet errors. Both jacks negotiated gigabit. The non-PoE jack passed DHCP, IPv6, discovery and simulated connectivity checks on a [direct USB Ethernet test network](tests/bench/) with PoE supplying power.
 
-**NAND status.** The bench Lume has [Linux 6.18.71 in NAND](experimental/lume/README.md#nand-compatibility-and-recovery) with two GPL loader copies. Three card-free PoE cold boots reached the link screen in **2.79–2.80 seconds** and Ethernet carrier in **5.80–5.87 seconds** from the first DDR message. The [factory boot comparison](#free-bootloader-performance) below measures Linux 5.10 on both paths.
+**NAND status.** The bench Lume has [Linux 6.18.71 in NAND](experimental/lume/README.md#nand-compatibility-and-recovery) with two GPL loader copies. Three [SDK-free NAND cold boots](experimental/lume/README.md#sdk-free-nand-validation) with the card removed reached the link screen in **2.79–2.81 seconds** and Ethernet carrier in **4.83–4.84 seconds** from the first DDR message. The [factory boot comparison](#free-bootloader-performance) below measures Linux 5.10 on both paths.
 
 ## Using the tester
 
-Use one Ethernet cable at a time. With the compatible PoE module fitted, the PoE jack supplies both data and power. For bench development, use USB-C power and the **non-PoE jack** (`eth1`). Use one power source at a time, following the [Luckfox PoE guidance](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/POE/).
+With the compatible PoE module fitted, the PoE jack (`eth0`) supplies both data and power. To keep PoE power while testing only the **second jack** (`eth1`), use the [bench profile](tests/bench/ethergull.ini) with the current firmware. Use one power source at a time, following the [Luckfox PoE guidance](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/POE/).
 
 The following modes describe the current source build. The link page shows the mode, and an underline marks the displayed port. Green means carrier is present, amber means no carrier and grey means the interface is unavailable. With a link up, available pages rotate every five seconds.
 
@@ -61,6 +61,14 @@ Before link negotiation, [eg-port-macs](firmware/overlay/usr/bin/eg-port-macs) d
 Copy [ethergull.ini](firmware/ethergull.ini) to the root of the first FAT32 partition. Insert the card before power-up. The firmware mounts it read-only, parses the file once and unmounts it. The supplied example selects Silent.
 
 **For networks that prohibit active tests**, first power the device over USB-C with Ethernet disconnected and verify the **SILENT** badge. A detected card with missing or invalid settings selects Silent and shows **SD ERR**. An undetected card looks like no card and selects Active. Verify card handling before relying on a PoE-only start on a restricted network.
+
+Both ports default to enabled. Set either to `no` to keep that interface down. The LCD shows **OFF**. Older images reject the new keys. For power on the PoE jack and data on port 2 only, use the following settings.
+
+```ini
+mode=active
+eth0=no
+eth1=yes
+```
 
 For a local-only jack test with expected speed, VLAN and gateway, adapt this example to the site.
 
@@ -275,7 +283,7 @@ The bootstrap pins the board's host key over serial and starts Dropbear on TCP 2
 ## Next hardware checks
 
 1. Exercise Silent, invalid-card and Development startup with physical microSD cards and check traffic on the wire.
-2. Validate the non-PoE jack on Linux 6.18 and test startup without a configuration card.
+2. Verify public Internet access on the non-PoE jack and check failover with both ports enabled.
 3. Validate recovery and repeated power removal before field deployment.
 
 A consolidated summary screen, automatic fault explanations and saved field reports are planned. The current application presents individual diagnostic pages and keeps runtime logs in RAM.

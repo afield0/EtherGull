@@ -1,0 +1,47 @@
+# Direct-cable test network
+
+Keep the Lume powered from PoE. Connect its second jack (`eth1`) **directly** to a dedicated Linux USB Ethernet adapter. Never connect the test adapter to a switch or shared network. The fixture sends router and switch advertisements on the wire even when DHCP is disabled.
+
+## Set up the board
+
+Use firmware with the `eth0` and `eth1` profile options. Older builds reject these keys. Copy [ethergull.ini](ethergull.ini) to the root of the first FAT32 partition on a data card before boot, or supply it in a [temporary FEL boot](../../experimental/lume/README.md#temporary-network-profile). The profile keeps PoE power, turns off eth0 data and runs Active checks on eth1. The expected speed, advertised VLAN and gateway are 1000 Mb/s, 42 and 192.0.2.1.
+
+## Run all six cases
+
+Use a Linux host with iproute2, dnsmasq and Python 3 with pyserial. On Debian install `iproute2 dnsmasq-base python3-serial`. Close other serial monitors and leave the root console at the default shell prompt. Substitute your USB adapter name from `ip -br addr`. It must be up, unbridged and free of assigned networks and IPv4 routes. Leave your normal uplink alone.
+
+```sh
+sudo -v
+python3 tests/bench/check.py enx020000000001 --serial /dev/ttyUSB0
+```
+
+Repeat `--case NAME` to select a subset. The checker reads the profile and eth1 MAC over serial at 115200 baud, cycles eth1 between tests and reads the actual diagnostic results from RAM. It checks for zero transmitted packets on eth0 and fresh LLDP and CDP reports from EtherGull-Lab, Gi0/2, VLAN 42. Allow several minutes.
+
+| Case | Expected result |
+| --- | --- |
+| normal | DHCP 192.0.2.42 for 600 s, IPv6 SLAAC, gateway ping and reverse DNS, both simulated pings succeed, HTTP portal result NONE |
+| portal | HTTP 302 produces POSSIBLE |
+| offline | Gateway, DNS and local HTTP still work, both simulated public pings show 100% loss |
+| no-gateway | Lease without a default route, local checks SKIPPED |
+| no-dns | Gateway responds, reverse DNS and portal lookup fail |
+| no-dhcp | Discovery still works, DHCP requests receive no lease |
+
+## Hold a scenario on the LCD
+
+Read the second jack's MAC from the board. Use lowercase and substitute it below. No serial connection is needed for this command.
+
+```sh
+sudo tests/bench/run.sh enx020000000001 02:00:00:00:00:02 normal 120
+```
+
+The last argument is seconds. Ctrl-C ends the fixture early. For a fresh lease after changing scenarios, briefly disconnect and reconnect the **second** cable. The board can retain old results until link loss or the next check.
+
+The runner temporarily moves only the USB adapter into a network namespace with no uplink. DHCPv4 serves only the supplied MAC. DNS has no upstream resolver. The namespace answers 1.1.1.1 and 8.8.8.8 locally and serves the HTTP connectivity probe. VLAN 42 is advertised, with untagged data. There is no public Internet, time server or fake TLS certificate. HTTPS can show WAIT then CLOCK on a fresh boot. The checker does not assert HTTPS success. [Offline tests](../internet.sh) cover HTTPS outcomes separately.
+
+On normal exit the runner stops the services and returns the adapter to the host. No forwarding or persistent network configuration is needed.
+
+## Capture and repeated boots
+
+On a direct cable, run `sudo python3 -I tests/bench/wire.py enx020000000001 active` to check that the PC sees incoming traffic in Active mode. Repeat with `silent` starting before a Silent boot. The counter records incoming frame types, link time and capture drops. Only Ethernet headers are read. A linked interval with zero frames and zero drops is required for Silent. This observes only the jack connected to the PC.
+
+For the dedicated Gi17 bench only, `python3 tests/bench/cold-boots.py build/cold-run` cycles power 50 times. It requires a working `ssh gi17` forced command, the serial console, default Active mode, no card and a running NAND boot. Each cycle saves its UART trace and timings in a new directory. A failed boot, retry or firmware change stops the run. The first DDR message starts the timer, so the values exclude PoE negotiation.

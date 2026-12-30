@@ -72,8 +72,6 @@ def maintenance_pair(images):
 
 def staging(images):
     """Attach a data-only initramfs for manual, on-board SD provisioning."""
-    from pathlib import Path
-    import tempfile
     from linux_handoff import ROOT
     import image
     (dt_addr, tree), (kernel_addr, kernel) = images
@@ -85,13 +83,35 @@ def staging(images):
     image.verify(loader)
     if b'EGLAB   BIN' not in loader:
         raise ValueError('expected SD-only lab loader')
+    return ram_files(images, {'EGLAB.BIN':card, 'standalone.bin':loader})
+
+
+def profile_pair(images, profile):
+    """Provide the same INI parser with a temporary card-free FEL profile."""
+    from linux_handoff import ROOT
+    if not profile.is_file() or not 0 < profile.stat().st_size <= 4096:
+        raise ValueError('expected a 1–4096 byte profile')
+    data = profile.read_bytes()
+    if b'\0' in data or b'ethergull_source=fel\0' not in images[0][1]:
+        raise ValueError('invalid profile or non-FEL device tree')
+    subprocess.run([ROOT/'firmware/overlay/usr/bin/eg-profile', '/dev/stdin'],
+                   input=data, check=True)
+    return ram_files(images, {'etc/ethergull.ini':data})
+
+
+def ram_files(images, files):
+    import tempfile
+    from pathlib import Path
+    (dt_addr, tree), (kernel_addr, kernel) = images
     start = 0x46000000
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        (folder/'EGLAB.BIN').write_bytes(card)
-        (folder/'standalone.bin').write_bytes(loader)
+        for name, data in files.items():
+            path = folder/name
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(data)
         cpio = subprocess.check_output(['cpio','--quiet','-o','-H','newc','--owner=0:0'],
-                                       input=b'EGLAB.BIN\nstandalone.bin\n',cwd=folder)
+                                       input=''.join(name+'\n' for name in files).encode(),cwd=folder)
         if len(cpio)>0x1000000:
             raise ValueError('staging overflow')
         dtb = folder/'install.dtb'

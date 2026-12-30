@@ -42,7 +42,7 @@ DEV D0C35A4C uses loglevel 4 for normal SD and NAND boots. FEL diagnostic launch
 
 The 9,146,368-byte Android payload SHA-256 is `c2c4bf7084b2b2dcedc0c15627fb9568fbbe0ba15cd1287ce5a002627556b2d1`. It passed RAM boot before the UBI volume update. Readback matched every byte, with payload CRC32 `cf519aba` and padded volume CRC32 `e31e92a8`. The factory restart measured 3.330 s to kernel handoff, 5.946 s to backlight and 8.836 s to carrier from Boot0. Four cores, gigabit Ethernet, DHCPv4, LLDP and CDP passed.
 
-The [separate Boot0 migration](../bootloader/README.md#boot0-installation) replaced blocks 1 then 0 with a 64 KiB free loader. Readback verified the six remaining factory copies and the two new blocks. Local reference files are in `recovery/nand-lume-0402101560/production-c2c4bf70/`. Keep these files for recovery even after building a new development kernel.
+The [separate Boot0 migration](../bootloader/README.md#boot0-installation) replaced blocks 1 then 0 with a 64 KiB free loader. Readback verified the six remaining factory copies and the two new blocks. Local reference files are in `recovery/nand-lume-BOARD/production-c2c4bf70/`. Keep these files for recovery even after building a new development kernel.
 
 #### Autonomous NAND cold start
 
@@ -63,7 +63,7 @@ The operator reported about 6–7 s on USB-C and 10–11 s on PoE from connectin
 
 On 2026-12-29 the Lume booted DEV 28B3BA85 with Linux 5.10.198-ethergull build 25. At the time of that test the factory Boot0, U-Boot, PSCI firmware and saved environment were in place. The application reports `U-BOOT / NAND`. Linux reported CPUs 0–3 online, distinct Ethernet addresses, gigabit on eth1, DHCPv4 and live LLDP and CDP. The LCD executable matched the build on all three starts.
 
-The 9,146,368-byte Android image has SHA-256 `385d0f667193aef8b111436f3a6a9da35f3615b255e43fd7bdd929f0d83cb41f`. A temporary fastboot USB download into RAM took 0.59 s. U-Boot verified the CRC32 at both the transfer and launch addresses before the RAM boot. After that passed, the image was restaged and the previous volume CRC32 matched `33b0e723`. Only UBI volume 4 (`boot`) was updated. A full readback matched the payload byte for byte. Payload CRC32 was `07b3835f` and the 10,158,080-byte volume including padding measured `1ad99006`. Corruption and update flags were clear. The local reference is `recovery/nand-lume-0402101560/production-385d0f66/boot.img`.
+The 9,146,368-byte Android image has SHA-256 `385d0f667193aef8b111436f3a6a9da35f3615b255e43fd7bdd929f0d83cb41f`. A temporary fastboot USB download into RAM took 0.59 s. U-Boot verified the CRC32 at both the transfer and launch addresses before the RAM boot. After that passed, the image was restaged and the previous volume CRC32 matched `33b0e723`. Only UBI volume 4 (`boot`) was updated. A full readback matched the payload byte for byte. Payload CRC32 was `07b3835f` and the 10,158,080-byte volume including padding measured `1ad99006`. Corruption and update flags were clear. The local reference is `recovery/nand-lume-BOARD/production-385d0f66/boot.img`.
 
 | USB-C start | Linux handoff | LCD process | Login | Backlight | Carrier |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -124,6 +124,7 @@ The installed image defaults to Active. The no-card path passed on the bench. Pr
 | `mode=active` | Request DHCPv4 and run enabled checks on one interface. |
 | `mode=silent` | Keep link negotiation and passive observation only. Suppress DHCP, IPv6 configuration, ping and DNS. |
 | `mode=development` | Use eth1 only for active tests. Run the serial bootstrap below to enable key-only SSH. No permanent SSH keys in the image. |
+| `eth0=yes`, `eth1=yes` | Both default to yes. Set either or both to no to leave them down (OFF). Disabling eth0 preserves PoE power. Development never falls back to eth0 for active checks. Invalid card settings disable both ports. See the [direct-cable suite](../tests/bench/). |
 | `checks=yes` | After obtaining a lease, ping the gateway three times and ask the first assigned IPv4 DNS resolver for its reverse record every minute. Set to `no` to disable local and public checks. |
 | `internet=yes` | Enable the Internet screen and public tests when checks are enabled. Set `internet=no` to keep local checks only. |
 | `ipv6=yes` | Enable SLAAC and DHCPv6 on the selected interface. Set to `no` for IPv4 only. |

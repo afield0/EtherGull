@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Offline checks using the isolated lab artifacts and synthetic UART traces."""
 from pathlib import Path
+import subprocess
 import tempfile
+
+from lab_media import profile_pair
 
 from lab_boot import IMAGES, check_clocks, pair, verify
 from lab_cycle import capture
@@ -41,7 +44,24 @@ for broken in (good.replace(b'phys',b'virt'), good.replace(b'0-3',b'0'),
     raise AssertionError('accepted incomplete or invalid evidence')
 print('Lab checksum, kernel, SMP, timer and fault checks passed')
 
-pair(fast=True)
+images = pair(fast=True)
+profile = Path(__file__).resolve().parents[1]/'tests/bench/ethergull.ini'
+staged = profile_pair(images, profile)
+assert staged[1] == images[1]
+archive = staged[2][1]
+assert subprocess.check_output(['cpio', '--quiet', '-it'], input=archive) == b'etc/ethergull.ini\n'
+assert subprocess.check_output(['cpio', '--quiet', '-i', '--to-stdout'], input=archive) == profile.read_bytes()
+with tempfile.TemporaryDirectory() as tmp:
+    invalid = Path(tmp)/'bad.ini'
+    invalid.write_text('mode=active\neth0=maybe\n')
+    try:
+        profile_pair(images, invalid)
+    except subprocess.CalledProcessError:
+        pass
+    else:
+        raise AssertionError('accepted invalid temporary profile')
+print('Temporary FEL profile validation and archive contents passed')
+
 for fast in (False, True):
     regs = {0x02002340: 0xb8002a00 if fast else 0xb8001400,
             0x08140018: 0x03000000, 0x08140020: 13,

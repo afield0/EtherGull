@@ -103,5 +103,8 @@ int main(int argc, char **argv)
     }
     update(&links, DOWN, DOWN, 1);
     update(&links, DOWN, MISSING, 0);
+    update(&links, DISABLED, DOWN, 1);
+    update(&links, DISABLED, DISABLED, 1);
+    update(&links, DOWN, DISABLED, 0);
     puts("Link transitions and partial redraws OK");
 }

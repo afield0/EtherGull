@@ -2,6 +2,7 @@
 """Exercise the linked FEL writer against a simulated SPI NAND transport."""
 from pathlib import Path
 import struct
+import sys
 import subprocess
 import zlib
 from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
@@ -15,7 +16,12 @@ symbols={name:int(addr,16) for addr,kind,name in
              [nm, OUT/'boot0-update.elf'],text=True).splitlines())}
 entry=next(addr for name,addr in symbols.items() if name.startswith('execute.'))
 code=(OUT/'boot0-update.bin').read_bytes()
-target=(OUT/('ddr-selector.bin' if (OUT/'ddr-selector.bin').exists() else 'fast.bin')).read_bytes()
+if sys.argv[1:] == ['--upstream-nand']:
+    target=(OUT.parent/'upstream-nand/ddr-selector.bin').read_bytes()
+elif len(sys.argv)==1:
+    target=(OUT/('ddr-selector.bin' if (OUT/'ddr-selector.bin').exists() else 'fast.bin')).read_bytes()
+else:
+    raise SystemExit('Expected only optional --upstream-nand')
 old=b'X'*65536+b'\xff'*65536
 
 

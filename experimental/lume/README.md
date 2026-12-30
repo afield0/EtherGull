@@ -161,7 +161,30 @@ Host UART timings start at the first DDR banner and exclude switch negotiation a
 
 The default build creates `build/upstream/images/fast/nand-candidate.bin` and `build/upstream-nand/ddr-selector.bin`. They are a logical boot volume and a separate loader for the bench layout. Neither is a complete flash image. The 8,254,885-byte bench bundle fit within the 10,158,080-byte limit (80 × 126,976). Run `make -C bootloader test-upstream-nand` after building to exercise the linked loader with simulated media and both real 6.18 bundles. It accepts a route-1 SD override, falls back to route-2 NAND, and rejects corrupt, wrong-route and Android payloads. The selector looks for `EGDEV.BIN` on a data-only card. For this override, copy `build/upstream/images/fast/EGLAB.BIN` as `EGDEV.BIN`.
 
-The new EG01-only loader is separate from the previously installed loader. The latter includes legacy Android image recognition, built using archived compatibility data. Only the historical `test-lab-nand PINS=...` test requires a previous production archive and 5.10 artifacts.
+The EG01-only loader is separate from the previous loader. The latter includes legacy Android image recognition, built using archived compatibility data. Only the historical `test-lab-nand PINS=...` test requires a previous production archive and 5.10 artifacts.
+
+#### SDK-free NAND validation
+
+On the bench Lume we installed the clean build from `ac3c0c3` with 1,008 MHz CPU and 480 MHz DDR3. The EG01-only loader first booted the earlier kernel through FEL, then from its installed NAND slots. We verified each slot and preserved all six factory copies. A temporary FEL maintenance boot loaded both kernel bundles in RAM. The old volume matched its backup before the update. The full updated volume and Boot0 partition matched their predicted SHA-256 hashes, including padding.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| GPL loader | `c2102344dfea664b395211dbaa55b323d7bf0466e6fe98a03cd3205a934b3cbf` |
+| NAND EG01 bundle | `4589e804092f39ed8c88a919bc46eeb9fd6dc43205feb373e508663833c3e9e5` |
+
+Three card-free PoE starts confirmed kernel build #2, all four cores, splash takeover and the default Active profile. No DDR retry occurred. Times in seconds start at the first DDR message and exclude power delivery and BootROM. Splash is estimated from E907 cycles. The link frame uses the application's serial transfer marker.
+
+| Start | NAND read duration | Splash estimate | Linux handoff | Link frame | Carrier |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.5635 | 0.8554 | 1.0074 | 2.7918 | 4.8303 |
+| 2 | 0.5639 | 0.8534 | 1.0049 | 2.8088 | 4.8279 |
+| 3 | 0.5640 | 0.8534 | 1.0061 | 2.8100 | 4.8395 |
+
+The carrier column records the first physical link on either jack. On the third boot, both jacks negotiated gigabit. The non-PoE jack came up first and received no DHCP offer during the observation window. Briefly taking it down moved DHCP to the PoE jack, where DHCP, LLDP, CDP and Internet tests passed. After we restored the non-PoE interface, the LCD log followed eth1 while IP tests stayed on eth0. Use one cable for unambiguous results.
+
+The installed kernel passed 96 SHA-256 digests across four workers while the LCD continued updating. Both temperature channels peaked at 52.2 °C. After the cold starts we attached UBI read-only and verified both padded hashes again. The ECC failure count and UBI corruption and update flags were zero.
+
+#### Earlier 5.10 to 6.18 migration
 
 The bench upgrade used the 480 MHz DDR3 `splash-nand` build. It first booted the existing 5.10 NAND kernel from a FEL rehearsal. We updated slot 1 then slot 0 and verified all eight blocks after each operation. The six factory loader copies remained unchanged. A separate 6.18 FEL maintenance boot updated the UBI boot volume. Both padded SHA-256 digests matched the host predictions and the ECC failure, corruption and incomplete-update counters were zero.
 
@@ -194,3 +217,11 @@ All normal device trees mark every partition read-only. Only the explicit FEL `i
 Copy [soak.sh](soak.sh) to the lab RAM filesystem and run `sh /tmp/soak.sh` at the serial shell. It starts four workers, checks 90 digests per worker against the expected SHA-256 of 32 MiB of zeros, and checks for SPI activity and kernel faults. An optional argument sets the number of rounds per worker. Allow several screen refresh intervals when using a smaller count. The hash test stresses the CPUs. Separate DDR testing covered four passes over 128 MiB at 933 MHz.
 
 On the third standalone boot the four workers finished in 175.14 seconds. All 360 digests matched (11.25 GiB total). The display kept refreshing, SD readback matched and the PoE interface reported zero RX/TX errors. Public pings and HTTPS continued to pass. A separate four-round run of the script verified 16 more digests. This is a short bench test. That run predates the hwmon driver.
+
+### Temporary network profile
+
+For a [direct-cable test](../../tests/bench/), remove the card and use a fresh FEL session with the usual `init` and `lab-fast` CPU clock steps. Add `--profile tests/bench/ethergull.ini` to `boot-lab --fast` with a fresh serial log. The host validates the profile and stages it as `/etc/ethergull.ini` in a temporary initramfs. Check for `RAM` in `/run/eg-profile`. A detected card takes precedence. Restarting discards the temporary profile and leaves NAND unchanged.
+
+### Port selection build
+
+The bench Lume now runs 6.18.71 build 4, ID `73671049`. The NAND boot volume including padding matched SHA-256 `67d76f750f97e7f20982c9eca693cdd445b5896cd140fc3f007f187873fc6c8d`. Boot0 was unchanged. Port settings now apply before link negotiation. The first cold start reached the link screen in 2.81 seconds and carrier in 5.87 seconds. The additional second before carrier allows card detection before enabling either port.

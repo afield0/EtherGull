@@ -5,7 +5,7 @@ set -eu
 dev=$1
 case "$dev" in eth0|eth1) ;; *) exit 1;; esac
 allowed() {
-    read -r mode checks _v6 _speed _vlan _gw _src internet </run/eg-profile || return 1
+    read -r mode checks _v6 _speed _vlan _gw _src internet _eth0 _eth1 </run/eg-profile || return 1
     case "$mode" in active|development) ;; *) return 1;; esac
     [ "$checks" = yes ] && [ "$internet" = yes ] &&
         grep -qx "$dev" /run/eg-port && grep -qx 1 "/sys/class/net/$dev/carrier"

@@ -72,7 +72,7 @@ static void header(Surface *s, const Links *links)
         enum Carrier state = links->ports[i].state;
         uint16_t c = state == UP ? MINT : state == DOWN ? AMBER : MUTED;
         rect(s, x, 9, 6, 6, c);
-        text_at(s, x+9, 9, 1, links->active == i ? ICE : MUTED, i ? "ETH1" : "ETH0");
+        text_at(s, x+9, 9, 1, links->active == i ? ICE : MUTED, state == DISABLED ? "OFF" : i ? "ETH1" : "ETH0");
         if (links->active == i) rect(s, x-3, 22, 38, 2, c);
     }
 }
@@ -91,6 +91,9 @@ void draw_links(Surface *s, const Links *links)
             text_at(s, x, 92, 7, ICE, buf);
             text_at(s, x+width+12, 127, 2, MINT, "Mbps");
         } else center(s, 120, 110, 2, ICE, "SPEED UNKNOWN");
+    } else if (p->state == DISABLED) {
+        center(s, 120, 79, 4, MUTED, "PORTS OFF");
+        center(s, 120, 118, 2, ICE, "CHECK CONFIG");
     } else {
         int down = p->state == DOWN;
         center(s, 120, 79, 4, down ? AMBER : MUTED, down ? "NO LINK" : "WAITING");
