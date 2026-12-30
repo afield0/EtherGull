@@ -352,3 +352,28 @@ test-fel-reset: test-ddr-selector
 	$(CC) $(ARCH) -Wa,-I$(OUT) -c fel_reset.S -o $(OUT)/fel-reset.o
 	$(OBJCOPY) -j .text -O binary $(OUT)/fel-reset.o $(OUT)/fel-reset.bin
 	$(PYTHON) -B test_fel_reset.py $(OUT)
+
+# Persistent ROM entry and a separate, RAM-only SD benchmark.
+.PHONY: fel-card sd-trial test-bench
+fel-card: | $(OUT)
+	$(CC) $(DIRECT_FLAGS) -DFEL_CARD -Wl,-T,sram.ld entry.S -o $(OUT)/fel-card.elf
+	$(OBJCOPY) -O binary $(OUT)/fel-card.elf $(OUT)/fel-card.raw
+	$(PYTHON) -B image.py pack $(OUT)/fel-card.raw $(OUT)/fel-card.bin
+
+CARD_FLAGS := $(DIRECT_FLAGS) -DFAST_BOOT -DNAND_BOOT -DSD_ONLY -DDDR_SELECTOR
+sd-trial: | $(OUT)
+	$(CC) $(CARD_FLAGS) -Wl,--defsym,fast_select_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
+	    fel.S rehearse_selection.c uart.c fast.c cache.S sd.c selection.c -o $(OUT)/card-media.elf
+	$(OBJCOPY) -O binary $(OUT)/card-media.elf $(OUT)/card-media.bin
+	$(CC) $(CARD_FLAGS) -Wa,-I$(OUT) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c \
+	    linux-entry.S uart.c ddr_selector.c ddr_selector.S -o $(OUT)/ddr-card.elf
+	$(OBJCOPY) -O binary $(OUT)/ddr-card.elf $(OUT)/ddr-card.raw
+	$(PYTHON) -B image.py pack $(OUT)/ddr-card.raw $(OUT)/ddr-card.bin
+	$(CC) $(ARCH) -DSD_ONLY -Wa,-I$(OUT) -c fel_reset.S -o $(OUT)/fel-reset-sd.o
+	$(OBJCOPY) -j .text -O binary $(OUT)/fel-reset-sd.o $(OUT)/fel-reset-sd.bin
+
+test-bench:
+	$(PYTHON) -B test_fast.py $(OUT) $(NM) sd-trial
+	$(PYTHON) -B test_fast_card.py $(OUT) $(NM) sd-trial
+	$(PYTHON) -B test_fel_reset.py $(OUT) sd-trial
+	$(PYTHON) -B test_bench.py

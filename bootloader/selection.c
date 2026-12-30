@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Bench layout only. No writes, no UBI recovery or volume updates.
 #include "selection.h"
-#ifdef NAND_BENCH
+#if defined(NAND_BENCH) || defined(DDR_SELECTOR)
 #include "uart.h"
 #endif
 
@@ -86,6 +86,9 @@ static int unpack(const byte *p, int n, word route, byte *tree, byte *kernel)
 int select_kernel(byte *scratch, byte *tree, byte *kernel)
 {
     int n=sd_override(scratch);
+#if defined(DDR_SELECTOR) && defined(SD_ONLY)
+    if (n>0) uart_puts("SD payload read\r\n");
+#endif
     if (unpack(scratch,n,SD_DEV,tree,kernel)) return SD_DEV;
 #ifndef SD_ONLY
     n=nand_bundle(scratch);

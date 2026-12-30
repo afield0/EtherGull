@@ -207,6 +207,8 @@ For subsequent updates, preserve `ethergull.ini` and use the file that matches y
 
 Refresh the checksums after updating files. A damaged standalone card can stop boot before NAND selection. Power off and remove it to return to the installed system.
 
+For unattended bench development, [build a persistent FEL card](bootloader/README.md#persistent-fel-development-card). With this card inserted the board waits for a USB launch on every reset. The host can time an SD read or upload the kernel directly to RAM. Remove the card with power off to resume NAND boot.
+
 ### Serial test with factory U-Boot
 
 After building, run `scripts/stage-sd.sh` to assemble the files in `build/sd/`. Copy them to the root of the first FAT32 partition. The generated `ethergull.ini` selects **Active**. Preserve your existing profile when updating the other files. The script uses `mkimage` from PATH or the unpacked SDK.

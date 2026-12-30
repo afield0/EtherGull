@@ -7,11 +7,15 @@ export PATH="$PATH:/usr/sbin"
 loader=direct
 output=build/ethergull-sd.img
 case "${1:-}" in
+    --fel) loader=fel-card; output=build/ethergull-fel-sd.img ;;
     --fast) loader=fast-card; output=build/ethergull-fast-sd.img ;;
     "") ;;
-    *) echo "Usage: $0 [--fast]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--fast|--fel]" >&2; exit 2 ;;
 esac
 make -C bootloader "$loader"
+if [[ $loader == fel-card ]]; then
+    make -C bootloader fast-card sd-trial
+fi
 scripts/stage-sd.sh --direct
 tmp=$(mktemp -d build/sd-image.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -24,7 +28,7 @@ truncate -s 240M "$tmp/fat"
 mkfs.vfat -F 32 -h 32768 -n ETHERGULL "$tmp/fat"
 files=(zImage linux.dtb felsd.dtb ethergull.ini)
 stage=build/sd
-if [[ $loader == fast-card ]]; then
+if [[ $loader != direct ]]; then
     stage=$tmp
     cp build/fast-sd.bin "$stage/EGDEV.BIN"
     cp build/sd/ethergull.ini "$stage/"

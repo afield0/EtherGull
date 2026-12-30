@@ -22,7 +22,9 @@ int fast_select(void)
     __asm__ volatile("mcr p15,0,%0,c7,c5,0\n dsb sy\n isb" :: "r"(0) : "memory");
     ((void (*)(void))ENTRY)();
     word result=STATUS;
+#ifndef SD_ONLY
     if (result==0x45470b00+INSTALLED) return INSTALLED;
+#endif
     if (result==0x45470b00+SD_DEV) return SD_DEV;
     return 0;
 }

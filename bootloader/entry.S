@@ -56,6 +56,11 @@ reset:
     bx      r0
 normal_boot:
 #endif
+#ifdef FEL_CARD
+    /* Dedicated development card. Re-enter ROM on every cold start. */
+    mov     r0, #0x20
+    bx      r0
+#else
     ldr     sp, =stack_top
     ldr     r0, =bss_start
     ldr     r1, =bss_end
@@ -73,6 +78,7 @@ normal_boot:
 stopped:
     wfi
     b       stopped
+#endif
 .size reset, . - reset
 .ltorg
 .section .note.GNU-stack, "", %progbits

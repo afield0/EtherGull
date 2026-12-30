@@ -31,7 +31,11 @@ fel_reset:
     ldr pc, =0x40b00
 .ltorg
 body:
+#ifdef SD_ONLY
+.incbin "ddr-card.raw", 0xb00
+#else
 .incbin "ddr-selector.raw", 0xb00
+#endif
 .balign 4,0
 end:
 .equ body_size, end - body

@@ -98,6 +98,7 @@ def main():
     parser.add_argument('--core', type=int, choices=[1,2,3])
     parser.add_argument('--backup', type=Path)
     parser.add_argument('--expect', choices=['sd','nand'], help='fail if selection differs')
+    parser.add_argument('--log', type=Path, help='new boot-smp UART log')
     parser.add_argument('--console', help='optional read-only console for selection timing')
     parser.add_argument('--reference', type=Path, help='known installed boot.img to compare')
     parser.add_argument('--workload', choices=['ram','nand','sd'])
@@ -109,6 +110,8 @@ def main():
     parser.add_argument('--cache', action='store_true')
     parser.add_argument('--mhz', type=int, choices=[480,720,1008])
     args = parser.parse_args()
+    if args.log and (args.action!='boot-smp' or args.log.exists()):
+        parser.error('--log requires boot-smp and a new path')
     if args.ddr_selector and not (args.fast and args.action=='select' and args.reference and args.expect=='nand'):
         parser.error('--ddr-selector requires select --fast --expect nand --reference')
     if (args.action=='secondary') != (args.core is not None):
@@ -167,7 +170,12 @@ def main():
     if args.action == 'boot-smp':
         from smp_boot import boot
         check(args.console, 'boot-smp requires --console')
-        boot(command, read_ram, upload, args.console)
+        from launch import LoginTimeout
+        try:
+            boot(command, read_ram, upload, args.console, args.log)
+        except LoginTimeout as exc:
+            print(exc)
+            raise SystemExit(75) from exc
         return
     if args.action == 'secondary':
         require_park_free(command, args.core)

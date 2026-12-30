@@ -10,18 +10,20 @@ from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP, UC_A
 import image
 
 out=Path(sys.argv[1])
-relocated = sys.argv[3:] == ['ddr-selector']
+sd_only = sys.argv[3:] == ['sd-trial']
+relocated = sd_only or sys.argv[3:] == ['ddr-selector']
 def read_symbols(name):
     lines = subprocess.check_output([sys.argv[2], '--defined-only', out/(name+'.elf')],
                                     text=True).splitlines()
     return {name:int(addr,16) for addr,kind,name in (line.split() for line in lines)
             if kind.isupper()}
 
-name = 'ddr-selector' if relocated else 'fast'
+name = 'ddr-card' if sd_only else 'ddr-selector' if relocated else 'fast'
 symbols = read_symbols(name)
 if relocated:
-    media = read_symbols('ddr-media')
-    payload = (out/'ddr-media.bin').read_bytes()
+    stem = 'card-media' if sd_only else 'ddr-media'
+    media = read_symbols(stem)
+    payload = (out/(stem+'.bin')).read_bytes()
     assert media['fel_entry']==0x440b0000 and media['stage_status']==0x440b2ffc
     assert media['stack_top']==0x440b4000
     assert 0<len(payload)<=0x2ff8
@@ -93,7 +95,7 @@ def run(source, bad_pin=False, busy=False, rom_spi=False, damage=False):
         cpu.hook_add(UC_HOOK_CODE,stub,name,symbols[name],symbols[name])
     cpu.emu_start(0x40000,0x43100000,count=400000)
     assert rates==([] if bad_pin else [30,42])
-    if bad_pin or busy or source not in (1,2) or damage:
+    if bad_pin or busy or source not in (1,2) or damage or (sd_only and source!=1):
         assert cpu.reg_read(UC_ARM_REG_PC)==symbols['stopped']
     else:
         if relocated:
@@ -111,7 +113,7 @@ run(2,rom_spi=True,busy=True)
 print('Fast SRAM clock guards, cache table and Linux handoff passed')
 
 if relocated:
-    run(2, damage=True)
+    run(1 if sd_only else 2, damage=True)
     run(3)
     print('DDR selector copy, stack switch, corruption and invalid route checks passed')
 

@@ -9,7 +9,11 @@ void stage1(void)
     if (*(volatile word *)0x44000bfc!=0x45470500) return;
 #endif
     stage_status=0x45470bff;
+#ifdef SD_ONLY
+    uart_puts("Checking SD\r\n");
+#else
     uart_puts("Checking SD then NAND\r\n");
+#endif
 #ifdef FAST_BOOT
     extern int fast_select(void);
     int source=fast_select();

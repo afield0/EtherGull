@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Time a card-free Lume reset path via a one-way SRAM upload."""
+"""Time a Lume reset path via a one-way SRAM upload."""
 import argparse
 import json
 from pathlib import Path
@@ -15,10 +15,11 @@ from install import OUT, upload
 import image
 
 
-def binary(out):
-    raw = (out/'ddr-selector.raw').read_bytes()
-    code = (out/'fel-reset.bin').read_bytes()
-    check(image.pack(raw)==(out/'ddr-selector.bin').read_bytes(), 'stale sealed image')
+def binary(out, sd=False):
+    stem = 'ddr-card' if sd else 'ddr-selector'
+    raw = (out/(stem+'.raw')).read_bytes()
+    code = (out/('fel-reset-sd.bin' if sd else 'fel-reset.bin')).read_bytes()
+    check(image.pack(raw)==(out/(stem+'.bin')).read_bytes(), 'stale sealed image')
     body = raw[image.ENTRY:]
     check(0<len(code)<=4*SIZE and len(code)%4==0 and
           code.endswith(body+bytes(-len(body)%4)), 'unexpected reset payload')
@@ -49,14 +50,15 @@ def main():
     cli.add_argument('--tool', default='sunxi-fel')
     cli.add_argument('--sudo', action='store_true', help='run only sunxi-fel via sudo -n')
     cli.add_argument('--log', type=Path, required=True)
+    cli.add_argument('--sd', action='store_true', help='run the SD-only DDR selector')
     args = cli.parse_args()
     check(re.fullmatch(r'[0-9]{1,3}:[0-9]{1,3}',args.device), 'expected USB bus:device')
     prefix = (['sudo','-n'] if args.sudo else []) + [args.tool,'-d',args.device]
     def command(*words):
         return subprocess.check_output(prefix+list(words), timeout=10)
-    cap = Capture('nand')
+    cap = Capture('fast-sd' if args.sd else 'nand')
     with serial.Serial(args.console,115200,timeout=.1,exclusive=True) as port, args.log.open('xb') as log:
-        stage(command,binary(OUT))
+        stage(command,binary(OUT,args.sd))
         port.reset_input_buffer()
         # Keep recording while the USB tool waits for its final ACK.
         proc = subprocess.Popen(prefix+['exe',hex(BASE)], stdout=sys.stderr)
@@ -73,25 +75,32 @@ def main():
             if proc.poll() is None:
                 proc.terminate()
             proc.wait(timeout=3)
+    if 'login' not in cap.times:
+        print('No login within 25 s of launch', file=sys.stderr)
+        sys.exit(75)
     print(json.dumps(report(cap)))
 
 
 def report(cap):
     timings = cap.result()
     phases = cap.phase_result()
+    sd = cap.route == 'fast-sd'
+    media = 'sd' if sd else 'nand'
+    route = (b'Checking SD\r\n', b'SD mounted', b'SD payload read', b'Selected SD') if sd else (
+        b'Checking SD then NAND', b'NAND mapped', b'NAND payload read', b'Selected NAND')
     cursor = 0
-    for marker in (b'DDR3 start',b'DDR3 933 MHz',b'DDR selector ready',
-                   b'Checking SD then NAND',b'NAND mapped',b'NAND payload read',
-                   b'Selected NAND',b'NAND / NAND',cap.markers['handoff']):
+    for marker in (b'DDR3 start', b'DDR3 933 MHz', b'DDR selector ready',
+                   *route, cap.markers['source'], cap.markers['handoff']):
         at = cap.data.find(marker,cursor)
         check(at>=0, f'missing or disordered candidate marker {marker!r}')
         cursor = at+len(marker)
-    check(phases['nand_read'] is not None and phases['nand_read']<=timings['handoff'],
-          'incomplete DDR or NAND timing')
-    return dict(launch='FEL SRAM',seconds_from_first_banner=timings,
-                loader_seconds_from_first_banner=phases,
-                payload_read_s=round(phases['nand_read']-phases['nand_mapped'],4),
-                verify_unpack_handoff_s=round(timings['handoff']-phases['nand_read'],4))
+    read = phases[media+'_read']
+    start = phases['sd_mounted' if sd else 'nand_mapped']
+    check(read is not None and read<=timings['handoff'], 'incomplete DDR or media timing')
+    return dict(launch='FEL SRAM', media=media, sd_retry=b'SD one-bit retry' in cap.data,
+                seconds_from_first_banner=timings, loader_seconds_from_first_banner=phases,
+                payload_read_s=round(read-start,4),
+                verify_unpack_handoff_s=round(timings['handoff']-read,4))
 
 
 if __name__=='__main__':

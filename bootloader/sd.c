@@ -224,11 +224,17 @@ int sd_override(byte *dest)
     int rc=init(1);
     if (rc && rc<11) return 0;
     if (!rc && mount(&v)) {
+#if defined(DDR_SELECTOR) && defined(SD_ONLY)
+        uart_puts("SD mounted\r\n");
+#endif
         int n=load(&v,"EGDEV   BIN",(u32 *)dest,CAPACITY,1);
         if (n) return n;
     }
     // Reset both host and card before retrying with single-sector CMD17.
     if (init(0) || !mount(&v)) return 0;
+#if defined(DDR_SELECTOR) && defined(SD_ONLY)
+    uart_puts("SD mounted\r\n");
+#endif
     uart_puts("SD one-bit retry\r\n");
     return load(&v,"EGDEV   BIN",(u32 *)dest,CAPACITY,0);
 }

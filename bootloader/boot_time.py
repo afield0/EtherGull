@@ -37,6 +37,9 @@ class Capture:
                     self.phases.append((rate+'_'+tag, tag.encode()+b'\r\n'))
                 self.phases.extend([(rate+'_trained', b'DDR3 trained'),
                                     (rate+'_tested', b'DDR3 address test OK')])
+            if route=='fast-sd':
+                self.phases.extend([('sd_mounted', b'SD mounted'),
+                                    ('sd_read', b'SD payload read')])
             if route=='nand':
                 self.phases.extend([('nand_mapped', b'NAND mapped'),
                                     ('nand_read', b'NAND payload read')])

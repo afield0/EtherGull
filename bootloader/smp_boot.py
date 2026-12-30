@@ -18,7 +18,7 @@ def manifest(images):
     return ''.join(f'{hashlib.sha256(data).hexdigest()}  {addr:#x}\n' for addr,data in images)
 
 
-def boot(command, read_ram, upload, console):
+def boot(command, read_ram, upload, console, log_path=None):
     import serial
     from launch import ENTRY, enter, preflight
     preflight(command, read_ram)
@@ -32,8 +32,9 @@ def boot(command, read_ram, upload, console):
                 upload(command,address+i,data[i:i+(1<<20)])
             print(f'Verified {len(data)} bytes at {address:#x}',flush=True)
         upload(command, ENTRY, code)
-        enter(command, port, 'smp-serial.log')
-    log = (OUT/'smp-serial.log').read_bytes()
+        log_path = log_path.resolve() if log_path else OUT/'smp-serial.log'
+        enter(command, port, log_path)
+    log = log_path.read_bytes()
     check_smp(log)
     print('Linux confirmed four CPUs')
 

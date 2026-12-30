@@ -10,9 +10,12 @@ from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
 import image
 
 out = Path(sys.argv[1])
+trial = sys.argv[3:] == ['sd-trial']
+loader = 'fel-card' if trial else 'fast-card'
+selector = 'card-media' if trial else loader
 symbols = {name: int(addr, 16) for addr, _, name in
            (line.split() for line in subprocess.check_output(
-               [sys.argv[2], '--defined-only', out/'fast-card.elf'], text=True).splitlines())}
+               [sys.argv[2], '--defined-only', out/(selector+'.elf')], text=True).splitlines())}
 assert 'nand_bundle' not in symbols
 tmp, tree, kernel = 0x41000000, 0x43000000, 0x43100000
 
@@ -26,8 +29,20 @@ def run(card, damage):
     card.seek(8192)
     code = card.read(65536)
     image.verify(code)
-    assert code == (out/'fast-card.bin').read_bytes()
+    assert code == (out/(loader+'.bin')).read_bytes()
     cpu.mem_write(0x40000, code)
+
+    if trial:
+        cpu.mem_map(0,4096)
+        for request in (0, 0x5a, 0):
+            cpu.mem_write(0x07090118, struct.pack('<I', request))
+            cpu.emu_start(0x40000, 0x20, count=100)
+            assert cpu.reg_read(UC_ARM_REG_PC) == 0x20
+            assert not any(cpu.mem_read(0x07090118,4))
+        media = (out/'card-media.bin').read_bytes()
+        assert media in (out/'ddr-card.bin').read_bytes()
+        cpu.mem_map(0x440b0000,0x4000)
+        cpu.mem_write(0x440b0000,media)
 
     def device(cpu, addr, size, name):
         value = 0
@@ -47,7 +62,7 @@ def run(card, damage):
 
     for name in ('init', 'sectors', 'uart_puts'):
         cpu.hook_add(UC_HOOK_CODE, device, name, symbols[name], symbols[name])
-    for reg, val in [(UC_ARM_REG_SP, 0x50000), (UC_ARM_REG_LR, 0x40000),
+    for reg, val in [(UC_ARM_REG_SP, 0x440b3f80 if trial else 0x50000), (UC_ARM_REG_LR, 0x40000),
                      (UC_ARM_REG_R0, tmp), (UC_ARM_REG_R1, tree), (UC_ARM_REG_R2, kernel)]:
         cpu.reg_write(reg, val)
     cpu.emu_start(symbols['select_kernel'], 0x40000, timeout=60000000)
@@ -61,7 +76,7 @@ def run(card, damage):
         assert cpu.mem_read(addr, len(expected)) == expected
 
 
-with (out.parent/'ethergull-fast-sd.img').open('rb') as card:
+with (out.parent/('ethergull-fel-sd.img' if trial else 'ethergull-fast-sd.img')).open('rb') as card:
     run(card, False)
     run(card, True)
 print('Fast card FAT reads, payload comparison and corruption refusal passed')

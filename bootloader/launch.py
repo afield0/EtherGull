@@ -66,6 +66,10 @@ def boot(command, read_ram, console):
     enter(command, console)
 
 
+class LoginTimeout(ValueError):
+    """The serial deadline expired after a one-way launch."""
+
+
 def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidence=None, quiet_nand=False):
     console.reset_input_buffer()
     log = OUT / filename
@@ -106,6 +110,9 @@ def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidenc
                 output.extend(tail)
                 break
     print(output[-800:].decode(errors="replace"))
+    if not login_seen and not any(token in output for token in (
+            b"Kernel panic", b"HELLO! BOOT0", b"U-Boot 20", b"detected stall", b"kthread starved")):
+        raise LoginTimeout(f"no login after launch, inspect {log}")
     if evidence:
         check(0 <= output.find(evidence) < output.find(b"EtherGull Linux entry="),
               f"missing boot source evidence, inspect {log}")

@@ -311,6 +311,53 @@ PYTHONPATH="$PWD/build/bootloader-test-deps" make -C bootloader test-ddr-selecto
 
 This separate target leaves the installed NAND and standard loader build unchanged. ARM emulation tests the copy, stack switch, guard failures and handoff with simulated peripherals. A second test executes the embedded selector with the archived NAND image and current SD bundle, including corrupted inputs.
 
+#### Persistent FEL development card
+
+Tested on the Lume with the persistent card, PoE, VBUS-isolated USB data cable and a separate TTL console. Cycling the dedicated PoE port removed the FEL device and brought it back on the same physical USB path with a fresh address.
+
+Use a spare standalone card for repeated RAM trials. The 64 KiB `fel-card.bin` at sector 16 consumes one-shot requests and always branches to the T153 ROM at `0x20` before DDR, UART or FAT setup. No LCD or UART output is expected while waiting in FEL. This works independently of the Linux profile in `ethergull.ini`. Power off and remove the card to restore the NAND path. The loader contains no NAND writer.
+
+From the project root after a Linux build, with the standalone card dependencies and Unicorn installed, run
+
+```sh
+scripts/build-standalone-sd.sh --fel
+sha256sum -c build/ethergull-fel-sd.img.sha256
+make -C bootloader test-bench
+```
+
+Writing the whole 256 MiB image **replaces the card's partition table and data**. For an existing verified EtherGull fast card, the only required change is the loader. Back up and compare the original 128 sectors starting at sector 16 against its matching `fast-card.bin` before replacing them. Verify readback and keep the original to reverse the change. Leave the FAT32 partition and MBR intact. Use `make -C bootloader fel-card` for just the persistent stub and `make -C bootloader sd-trial` to rebuild the RAM experiment independently.
+
+Use pyserial, sunxi-fel and a free 115200 TTL console. Set `--tool` for a local FEL binary or `--console` for a different UART. Optional `--sudo` applies only to sunxi-fel via noninteractive sudo. Start with one board and manually test a cold start. Run each launch in a fresh FEL session.
+
+```sh
+python3 -B bootloader/bench.py probe
+python3 -B bootloader/bench.py sd
+```
+
+The probe reads the ROM version and reports the physical USB path. The SD trial uploads the reset code to SRAM and runs a cached selector from DDR. It reads the standalone `EGDEV.BIN` and refuses NAND fallback. The result measures DDR initialization, FAT mount to payload read and verification through kernel handoff. A one-bit retry includes recovery time and should be compared separately. The LCD reports the SD payload source. The measurement starts at the first DDR banner, excluding PoE negotiation, ROM entry and USB staging. Login is required. Carrier is optional.
+
+For direct RAM kernel tests, rebuild the SMP manifest after changing the kernel or DTB. This uses the current EtherGull kernel and its four-core, timer and login checks. A future kernel port may need different serial markers.
+
+```sh
+make -C bootloader verify
+scripts/build-smp.sh
+python3 -B bootloader/bench.py kernel
+```
+
+Each attempt has its own directory under `build/bootloader/` with launch output and a UART trace once capture begins. By default the host waits up to 30 seconds for FEL and never controls power.
+
+**Optional switch integration.** First verify the board powers down fully with PoE off and enumerates in FEL with PoE on, keeping the USB data and TTL connections in place. Use only one power source. Confirm the dedicated switch port independently and keep management reachable while it is off. Use hard cycles only on a disposable bench session with no pending writes.
+
+Supply a trusted absolute executable with `--cycle-hook` and the physical port from `probe` with `--usb-path`. The executable receives one argument, `cycle`. It must request a timed PoE restart of that one port, return success within 30 seconds and keep credentials outside the repository. Each invocation with this hook cycles power before probing, including the first attempt. The host rejects the previous FEL address and checks the new ROM identity. The [gi17 example](../scripts/cycle-gi17) expects a local SSH alias whose remote command is limited to the dedicated port. It checks the port identity and administrative state, shuts down for five seconds and restores power even on ordinary script errors. Unlike a switch-native timed restart, this requires a working management connection for restoration. If the host or SSH connection fails, check the port manually. Link down with admin up is expected while in FEL.
+
+After verifying the alias, physical USB path and cable on your own bench, run
+
+```sh
+python3 -B bootloader/bench.py kernel --usb-path 3-1.3 --cycle-hook "$PWD/scripts/cycle-gi17"
+```
+
+`--retries 1` or `--retries 2` enables additional cycles only after a launch times out waiting for login. Preflight failures, failed switch commands, missing enumeration, panic and rejected evidence stop the run. Leave retries disabled until the wiring, UART and recovery path have been tested.
+
 #### One-shot FEL command
 
 On a Lume booted with **both** the updated free loader and Linux image, connect USB-C to the host and run `eg-fel` as root on the Linux serial console. The command syncs filesystems, writes `efex` to the Linux RTC flag, checks the result and requests an orderly reboot. Check for USB ID `1f3a:efe8` on the host. Tap RESET with FEL released to leave recovery.
