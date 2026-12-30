@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
 trap 'rm -rf -- "$dir"' EXIT
 mkdir "$dir/eth0" "$dir/eth1"
-sed "s|/sys/class/net|$dir|g; s|/proc/device-tree|$dir/dt|g; s|/sys/class/sunxi_dump/dump|$dir/dump|g; s#> .*dump.* || return 1#> /dev/null || return 1#" firmware/overlay/usr/bin/eg-port-macs > "$dir/setup"
+sed "s|/sys/bus/platform/devices/3604000.board-io/chip_id|$dir/lab|g; s|/sys/class/net|$dir|g; s|/proc/device-tree|$dir/dt|g; s|/sys/class/sunxi_dump/dump|$dir/dump|g; s#> .*dump.* || return 1#> /dev/null || return 1#" firmware/overlay/usr/bin/eg-port-macs > "$dir/setup"
 cat > "$dir/ip" <<'END'
 #!/bin/sh
 [ "$1 $2 $3 $5" = "link set dev address" ] || exit 2
@@ -49,3 +49,14 @@ echo '0x03006200: 0x12345678 0x90ABCDEF 0x11223344 0x55667789' > "$dir/dump"
 MOCK_IP=ok sh "$dir/setup"
 test "$(cat "$dir/eth0/address")" != "$a"
 echo "T153 ID stability, unicast port pairing and distinct board tests passed"
+
+echo 1234567890abcdef1122334455667788 > "$dir/lab"
+MOCK_IP=ok sh "$dir/setup"
+test "$(cat "$dir/eth0/address")" = "$a"
+test "$(cat "$dir/eth1/address")" = "$b"
+for invalid in 00000000000000000000000000000000 ffffffffffffffffffffffffffffffff not-a-chip-id; do
+    echo "$invalid" > "$dir/lab"
+    sh "$dir/setup"
+    test "$(cat "$dir/eth0/address")" = "$a"
+done
+echo "Lab and vendor chip ID sources yield the same MAC pair"

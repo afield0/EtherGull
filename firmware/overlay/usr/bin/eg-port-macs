@@ -3,6 +3,11 @@
 # Run with both ports down. Only the 16-byte public T153 chip ID is read.
 set -eu
 chip_id() {
+    lab=/sys/bus/platform/devices/3604000.board-io/chip_id
+    if [ -r "$lab" ]; then
+        awk 'length==32 && /^[0-9a-f]+$/ && !/^0+$/ && !/^f+$/ {print}' "$lab"
+        return
+    fi
     dump=/sys/class/sunxi_dump/dump
     [ -d /proc/device-tree/soc@3000000/sid@3006000/chipid ] || return 1
     [ -r "$dump" ] && [ -w "$dump" ] || return 1

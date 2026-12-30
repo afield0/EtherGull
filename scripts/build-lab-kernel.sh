@@ -18,6 +18,9 @@ if [[ ! -d $src ]]; then
 fi
 export ARCH=arm CROSS_COMPILE="$PWD/build/br/host/opt/ext-toolchain/bin/arm-linux-"
 target=$PWD/build/br/target
+"$PWD/build/br/host/bin/arm-linux-gcc" -std=gnu11 '-DEG_VERSION="6.18 LAB"' -Wall -Wextra -Werror -Os -s \
+    src/lcd.c src/pattern.c src/graphics.c src/screen.c src/link.c src/decode.c src/listen.c src/diagnostics.c \
+    -lpcap -lgpiod -o "$lab/eg-lcd"
 cat >"$lab/initramfs.list" <<LIST
 dir /bin 755 0 0
 dir /dev 755 0 0
@@ -30,12 +33,35 @@ file /bin/busybox $target/bin/busybox 755 0 0
 slink /bin/sh busybox 777 0 0
 file /lib/libc.so $target/lib/libc.so 755 0 0
 slink /lib/ld-musl-armhf.so.1 libc.so 777 0 0
+dir /run 755 0 0
+dir /mnt 755 0 0
+file /lib/libpcap.so.1 $(realpath "$target/usr/lib/libpcap.so.1") 755 0 0
+file /lib/libgpiod.so.2 $(realpath "$target/usr/lib/libgpiod.so.2") 755 0 0
+file /bin/eg-lcd $lab/eg-lcd 755 0 0
+dir /etc 755 0 0
+dir /sbin 755 0 0
+dir /usr 755 0 0
+slink /usr/bin /bin 777 0 0
+dir /usr/share 755 0 0
+dir /usr/share/udhcpc 755 0 0
+dir /usr/share/udhcpc/default.script.d 755 0 0
+dir /usr/share/ethergull 755 0 0
+file /usr/share/ethergull/ca.pem $target/usr/share/ethergull/ca.pem 644 0 0
+file /usr/share/udhcpc/default.script $target/usr/share/udhcpc/default.script 755 0 0
+file /usr/share/udhcpc/default.script.d/eg-lease $PWD/firmware/overlay/usr/share/udhcpc/default.script.d/eg-lease 755 0 0
+file /bin/eg-curl $target/usr/bin/eg-curl 755 0 0
+file /sbin/ip $target/sbin/ip 755 0 0
+file /sbin/ethtool $target/usr/sbin/ethtool 755 0 0
+slink /sbin/ifconfig /bin/busybox 777 0 0
 file /init $spec/init 755 0 0
 LIST
+for tool in eg-port-macs eg-profile eg-network eg-internet eg-check eg-v6; do
+    echo "file /bin/$tool $PWD/firmware/overlay/usr/bin/$tool 755 0 0" >>"$lab/initramfs.list"
+done
 cp "$spec/defconfig" "$obj/.config"
 "$src/scripts/config" --file "$obj/.config" --set-str INITRAMFS_SOURCE "$lab/initramfs.list"
 make -s -C "$src" O="$obj" olddefconfig
-make -s -C "$src" O="$obj" -j8 "CFLAGS_platsmp.o=-include $PWD/bootloader/lume_smp.h" zImage
+make -s -C "$src" O="$obj" -j8 "CFLAGS_platsmp.o=-include $PWD/bootloader/lume_smp.h -include $spec/io.h" zImage
 dtc -I dts -O dtb -o "$lab/images/lume.dtb" "$spec/lume.dts"
 cp "$obj/arch/arm/boot/zImage" "$lab/images/"
 (cd "$lab/images" && sha256sum zImage lume.dtb >SHA256SUMS)

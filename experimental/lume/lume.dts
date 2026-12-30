@@ -8,10 +8,10 @@
     #size-cells = <1>;
     interrupt-parent = <&gic>;
 
-    aliases { serial0 = &uart0; };
+    aliases { serial0 = &uart0; spi1 = &spi1; mmc0 = &mmc0; ethernet0 = &mac0; ethernet1 = &mac1; };
     chosen {
         stdout-path = "serial0:115200n8";
-        bootargs = "earlycon=uart8250,mmio32,0x02600000 console=ttyS0,115200n8 rdinit=/init loglevel=8 panic=0";
+        bootargs = "earlycon=uart8250,mmio32,0x02600000 console=ttyS0,115200n8 rdinit=/init loglevel=8 panic=0 ethergull_source=fel";
     };
     memory@40000000 {
         device_type = "memory";
@@ -72,5 +72,107 @@
         clock-frequency = <24000000>;
         reg-shift = <2>;
         reg-io-width = <4>;
+    };
+    osc: clock-24m {
+        compatible = "fixed-clock";
+        #clock-cells = <0>;
+        clock-frequency = <24000000>;
+    };
+    sd-base {
+        compatible = "fixed-factor-clock";
+        #clock-cells = <0>;
+        clocks = <&osc>;
+        clock-mult = <1>;
+        clock-div = <2>;
+        clock-output-names = "lume-sd-base";
+    };
+    spi_clk: clock-spi {
+        compatible = "fixed-factor-clock";
+        #clock-cells = <0>;
+        clocks = <&osc>;
+        clock-mult = <1>;
+        clock-div = <24>;
+    };
+    io: board-io@3604000 {
+        compatible = "ethergull,lume-lab-io";
+        reg = <0x03604000 0x900>, <0x02002000 0x2000>,
+              <0x04508000 0x1000>, <0x04518000 0x1000>,
+              <0x03006200 0x10>;
+        #reset-cells = <1>;
+        #clock-cells = <0>;
+    };
+    spi1: spi@4026000 {
+        compatible = "allwinner,sun50i-r329-spi";
+        reg = <0x04026000 0x1000>;
+        interrupts = <0 17 4>;
+        clocks = <&osc>, <&spi_clk>;
+        clock-names = "ahb", "mod";
+        resets = <&io 0>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+        display@0 {
+            compatible = "ethergull,lume-lcd";
+            reg = <0>;
+            spi-max-frequency = <1000000>;
+        };
+    };
+    vcc_sd: regulator-sd {
+        compatible = "regulator-fixed";
+        regulator-name = "sd-3v3";
+        regulator-min-microvolt = <3300000>;
+        regulator-max-microvolt = <3300000>;
+        regulator-always-on;
+    };
+    mmc0: mmc@4020000 {
+        compatible = "allwinner,sun20i-d1-mmc";
+        reg = <0x04020000 0x1000>;
+        interrupts = <0 40 4>;
+        clocks = <&osc>, <&io>;
+        clock-names = "ahb", "mmc";
+        resets = <&io 1>;
+        reset-names = "ahb";
+        vmmc-supply = <&vcc_sd>;
+        bus-width = <4>;
+        max-frequency = <12000000>;
+        no-1-8-v;
+        no-sdio;
+        no-mmc;
+        non-removable;
+        disable-wp;
+    };
+    mac0: ethernet@4500000 {
+        compatible = "snps,dwmac-4.10a";
+        reg = <0x04500000 0x8000>;
+        interrupts = <0 46 4>;
+        interrupt-names = "macirq";
+        resets = <&io 2>;
+        reset-names = "stmmaceth";
+        clocks = <&osc>, <&osc>;
+        clock-names = "stmmaceth", "ptp_ref";
+        snps,clk-csr = <4>;
+        snps,fixed-burst;
+        phy-mode = "rgmii";
+        phy-handle = <&phy0>;
+        mdio {
+            compatible = "snps,dwmac-mdio";
+            #address-cells = <1>;
+            #size-cells = <0>;
+            phy0: ethernet-phy@1 { reg = <1>; };
+            phy1: ethernet-phy@2 { reg = <2>; };
+        };
+    };
+    mac1: ethernet@4510000 {
+        compatible = "snps,dwmac-4.10a";
+        reg = <0x04510000 0x8000>;
+        interrupts = <0 47 4>;
+        interrupt-names = "macirq";
+        resets = <&io 3>;
+        reset-names = "stmmaceth";
+        clocks = <&osc>, <&osc>;
+        clock-names = "stmmaceth", "ptp_ref";
+        snps,clk-csr = <4>;
+        snps,fixed-burst;
+        phy-mode = "rgmii";
+        phy-handle = <&phy1>;
     };
 };
