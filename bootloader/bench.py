@@ -65,7 +65,8 @@ def trial(args, address, folder):
     else:
         install = python+[HERE/'install.py',*common]
         subprocess.run(install+['init'], check=True, timeout=90)
-        command = install+['boot-smp',*capture]
+        action = 'boot-lab' if args.action=='lab' else 'boot-smp'
+        command = install+[action,*capture]
     with (folder/'result.txt').open('xb') as log:
         result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=180)
     print((folder/'result.txt').read_text(errors='replace'), end='', flush=True)
@@ -89,7 +90,7 @@ def run(args):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('action', choices=['probe','sd','kernel'])
+    cli.add_argument('action', choices=['probe','sd','kernel','lab'])
     cli.add_argument('--usb-path', help='physical USB port, e.g. 1-2.3')
     cli.add_argument('--console', default='/dev/ttyUSB0')
     cli.add_argument('--tool', default='sunxi-fel')
@@ -115,9 +116,13 @@ def main():
             from fel_reset import binary
             binary(OUT,True)
         else:
-            from smp_boot import manifest, pair
-            if manifest(pair()) != (OUT/'smp.sha256').read_text():
-                cli.error('rebuild the SMP image and manifest')
+            if args.action=='lab':
+                import lab_boot
+                lab_boot.pair()
+            else:
+                from smp_boot import manifest, pair
+                if manifest(pair()) != (OUT/'smp.sha256').read_text():
+                    cli.error('rebuild the SMP image and manifest')
             for name in ('chain.bin','stage2.bin','launch.bin'):
                 if not (OUT/name).stat().st_size:
                     cli.error(f'empty {name}')

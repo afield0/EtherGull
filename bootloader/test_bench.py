@@ -73,6 +73,10 @@ class Bench(unittest.TestCase):
             self.assertIn('init',launch.call_args_list[-2].args[0])
             self.assertIn('boot-smp',launch.call_args.args[0])
             self.assertEqual(connect.call_count,5)
+            self.args.action = 'lab'
+            bench.run(self.args)
+            self.assertIn('boot-lab',launch.call_args.args[0])
+            self.assertNotIn('boot-smp',launch.call_args.args[0])
 
 
 if __name__ == '__main__':

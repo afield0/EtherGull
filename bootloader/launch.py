@@ -70,7 +70,9 @@ class LoginTimeout(ValueError):
     """The serial deadline expired after a one-way launch."""
 
 
-def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidence=None, quiet_nand=False):
+def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidence=None, quiet_nand=False, lab=False):
+    import lab_boot
+    ready = lab_boot.READY if lab else b"ethergull login:"
     console.reset_input_buffer()
     log = OUT / filename
     with log.open("wb") as capture:
@@ -93,12 +95,12 @@ def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidenc
             before = len(output)
             output.extend(part)
             for marker in (b"FEL fast selection", b"FEL / NAND verified", b"EtherGull Linux entry=",
-                           b"Linux version ", b"EtherGull link screen starting", b"ethergull login:",
+                           b"Linux version ", b"EtherGull link screen starting", ready,
                            b"EtherGull Ethernet devices present", b"EtherGull backlight at ",
                            b"EtherGull carrier at "):
                 if output.find(marker, max(0, before-len(marker)+1)) >= 0:
                     print(f"{time.monotonic()-start:.3f}s {marker.decode()}", flush=True)
-            if not login_seen and b"ethergull login:" in output:
+            if not login_seen and ready in output:
                 login_seen = True
                 # Bound the wait on disconnected ports after a successful boot.
                 deadline = min(deadline, time.monotonic() + 12)
@@ -113,6 +115,9 @@ def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidenc
     if not login_seen and not any(token in output for token in (
             b"Kernel panic", b"HELLO! BOOT0", b"U-Boot 20", b"detected stall", b"kthread starved")):
         raise LoginTimeout(f"no login after launch, inspect {log}")
+    if lab:
+        lab_boot.verify(output)
+        return
     if evidence:
         check(0 <= output.find(evidence) < output.find(b"EtherGull Linux entry="),
               f"missing boot source evidence, inspect {log}")

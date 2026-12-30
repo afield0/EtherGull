@@ -18,12 +18,22 @@ def manifest(images):
     return ''.join(f'{hashlib.sha256(data).hexdigest()}  {addr:#x}\n' for addr,data in images)
 
 
-def boot(command, read_ram, upload, console, log_path=None):
+def boot(command, read_ram, upload, console, log_path=None, *, lab=False):
     import serial
     from launch import ENTRY, enter, preflight
     preflight(command, read_ram)
-    images = pair()
-    check(manifest(images) == (OUT/'smp.sha256').read_text(), 'SMP manifest mismatch')
+    if lab:
+        import lab_boot
+        # This DT describes only the ROM clock profile. No PLL changes.
+        for addr, expected in ((0x02002340,0xb8001400), (0x08140018,0x03000000),
+                               (0x08140020,13)):
+            check(int.from_bytes(read_ram(command,addr,4),'little')==expected,
+                  'lab requires the 480 MHz FEL clock profile')
+        images = lab_boot.pair()
+        check(log_path, 'lab boot requires a separate log')
+    else:
+        images = pair()
+        check(manifest(images) == (OUT/'smp.sha256').read_text(), 'SMP manifest mismatch')
     code = (OUT/'launch.bin').read_bytes()
     check(0 < len(code) <= 0xbf8 and len(code)%4 == 0, 'bad launcher')
     with serial.Serial(console, 115200, timeout=0.2, exclusive=True) as port:
@@ -33,9 +43,10 @@ def boot(command, read_ram, upload, console, log_path=None):
             print(f'Verified {len(data)} bytes at {address:#x}',flush=True)
         upload(command, ENTRY, code)
         log_path = log_path.resolve() if log_path else OUT/'smp-serial.log'
-        enter(command, port, log_path)
+        enter(command, port, log_path, lab=lab)
     log = log_path.read_bytes()
-    check_smp(log)
+    if not lab:
+        check_smp(log)
     print('Linux confirmed four CPUs')
 
 

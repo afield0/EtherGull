@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Offline checks using the isolated lab artifacts and synthetic UART traces."""
+from pathlib import Path
+import tempfile
+
+from lab_boot import IMAGES, pair, verify
+
+pair()
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    for name in ('zImage', 'lume.dtb', 'SHA256SUMS'):
+        (folder/name).write_bytes((IMAGES/name).read_bytes())
+    with (folder/'zImage').open('ab') as f:
+        f.write(b'!')
+    try:
+        pair(folder)
+    except ValueError as exc:
+        assert 'manifest mismatch' in str(exc)
+    else:
+        raise AssertionError('accepted damaged kernel')
+
+good = b"""EtherGull Linux entry=43100000 dtb=43000000
+Linux version 6.18.71-ethergull-lab
+arch_timer: cp15 timer running at 24.00MHz (phys).
+EtherGull native SMP ready
+Lume CPUs 0-3
+EtherGull lab ready
+"""
+verify(good)
+for broken in (good.replace(b'phys',b'virt'), good.replace(b'0-3',b'0'),
+               good.replace(b'6.18.71',b'5.10.198'), good+b'Kernel panic',
+               good+b'rcu: detected stall', good+b'WARNING:', good[10:], good+good):
+    try:
+        verify(broken)
+    except ValueError:
+        continue
+    raise AssertionError('accepted incomplete or invalid evidence')
+print('Lab checksum, kernel, SMP, timer and fault checks passed')
