@@ -1,10 +1,10 @@
 # EtherGull
 
-EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a 2-inch colour display. Plug it into a wall jack to check the negotiated link, identify the switch port, see which addresses the network assigns and test Internet access. The portrait display cycles through the results automatically. No buttons, phone or configuration card are required for everyday use.
+**A handheld Gigabit Ethernet tester for the Luckfox Lume.** Plug it into a wall jack to see the negotiated speed and duplex, find the switch and port via LLDP or CDP, and check the VLAN, DHCP lease and Internet connection.
 
-**[EtherGull’s free bootloader](#free-bootloader-performance) cut time to Linux by 66% in our NAND restart tests.** Its 64 KiB first stage trains DDR3 and launches Linux on all four cores. You can try it from a standalone microSD card while keeping the factory installation intact.
+The 2-inch portrait display cycles through results automatically. With the PoE module fitted, one cable supplies power and data. Active mode works without a card. For passive monitoring, select Silent mode in [`ethergull.ini`](firmware/ethergull.ini) and verify the badge before connecting.
 
-[Build a standalone card](#standalone-microsd) · [Explore the loader](bootloader/) · [See the benchmarks](#free-bootloader-performance) · [Use the tester](#using-the-tester)
+[Use the tester](#using-the-tester) · [Wire the display](#hardware-and-wiring) · [Build EtherGull](#build-and-test) · [GPL bootloader and Linux 6.18](#luckfox-lume-gpl-bootloader-and-linux-618)
 
 | Gigabit link | LLDP | CDP |
 | --- | --- | --- |
@@ -12,50 +12,18 @@ EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a
 
 *The 240 × 320 previews use the firmware renderer with simulated network data. The header shows the build ID and a short boot label.*
 
-## Free bootloader performance
+## Luckfox Lume GPL bootloader and Linux 6.18
 
-**EtherGull handed off to Linux in 1.14 seconds, down from 3.33 seconds with the factory boot chain.** On the same Luckfox Lume T153, the LCD backlight came on 2.14 seconds earlier and gigabit link arrived 2.09 seconds earlier.
+EtherGull also includes a board support project for the **Luckfox Lume (Allwinner T153)**. We’ve booted **Linux 6.18.71** on all four ARM Cortex-A7 cores from a standalone microSD card and over USB FEL. You can try the port without changing factory NAND.
 
-![NAND restart comparison. Factory versus EtherGull time to Linux was 3.33 vs 1.14 seconds, backlight 5.95 vs 3.81 seconds, and Ethernet carrier 8.84 vs 6.75 seconds.](docs/nand-boot-comparison.svg)
+- **[GPL-2.0-only bootloader](bootloader/)** — The BootROM loads a 64 KiB first stage that trains DDR3, reads microSD or SPI NAND and jumps directly to Linux. It runs without the proprietary Luckfox Boot0, OP-TEE or U-Boot. [Linux starts the secondary cores](bootloader/lume_smp.h).
+- **[Linux 6.18 board support](experimental/lume/README.md)** — The port uses the upstream kernel with a [Lume device tree](experimental/lume/lume.dts), [board-specific I/O setup](experimental/lume/io.h) and a [SPI FIFO reset fix](experimental/lume/spi-reset.patch). The CPU runs at 1,008 MHz and DDR3 at 933 MHz.
 
-| NAND boot path | Luckfox factory chain | EtherGull free loader |
-| --- | --- | --- |
-| After the chip’s BootROM | Proprietary Boot0, OP-TEE and U-Boot | [64 KiB GPL-2.0-only first stage](bootloader/) directly to Linux |
-| DDR3 setup | Factory initialization code | [Source-built training and address checks](bootloader/ddr.c) at 480 and 933 MHz |
-| Starting all four cores | Linux calls the factory PSCI firmware | Linux starts the other cores through the [native T153 driver](bootloader/lume_smp.h) |
-| Development card | The tested U-Boot reported no MMC device | Checks FAT32 for `EGDEV.BIN` and falls back to the installed kernel |
-| Best fit | Factory evaluation, U-Boot console and firmware services | Dedicated tester, SD development and [one-shot USB recovery](bootloader/README.md#one-shot-fel-command) |
+**Try it on microSD.** Start with the [build prerequisites](experimental/lume/README.md#build-and-run), then [build the standalone 6.18 card](experimental/lume/README.md#standalone-microsd) with `--lab`. The lab image provides a root serial shell and runs active network tests by default. Use a trusted bench. Power off and remove the card to return to the installed system.
 
-The proprietary component here is the factory Boot0 stage. U-Boot and OP-TEE are open-source projects. EtherGull skips both on its direct boot path. Its native CPU support covers startup only. It does not provide a resident secure monitor, CPU hotplug or suspend.
+**What’s been tested.** The PoE jack negotiated gigabit full duplex and passed DHCP, IPv6, switch discovery and Internet checks. After 9 hours 50 minutes on a 6.18 development build, the display was still refreshing, all four cores were online and the Ethernet counters showed zero link drops or packet errors. Both PHYs were detected. The second jack still needs a live cable test on 6.18.
 
-**How we measured.** One [factory restart](docs/development-image.md#production-build-27-and-free-nand-migration) used DEV D0C35A4C. The EtherGull results average [two installed NAND restarts](docs/development-image.md#ddr-selector-upgrade) using DEV 6BB14155. Both builds used Linux 5.10.198 with four cores and the same console log level. The builds differed, so these are whole-system results. The [serial timer](bootloader/README.md#comparing-serial-boot-milestones) starts at the first Boot0 or DDR banner, excluding power delivery and BootROM time. Backlight follows the first frame transfer. Ethernet link means carrier, before DHCP.
-
-### Where the two seconds went
-
-The previous free NAND loader reached Linux in [3.18 seconds](bootloader/README.md#profiling-the-installed-loader). DDR training took just 0.22 seconds. The expensive work was reading, checking and unpacking the kernel while the loader ran from uncached SRAM.
-
-The [optimized loader](bootloader/ddr_selector.c) copies the media reader into verified DDR and runs it with a cacheable stack. That puts the CRC lookup table in cached memory. On the installed board, NAND mapping finished at **0.38 s**, the payload read finished at **1.01 s**, and the loader handed control to Linux at **1.14 s**. Both DDR checks remain enabled.
-
-**[Try the free loader on microSD](#standalone-microsd)** without changing NAND. The [NAND installer](bootloader/README.md#boot0-installation) is experimental and specific to the bench board’s layout.
-
-<details>
-<summary>Earlier storage experiments and cold-start measurements</summary>
-
-![Cache off and on at fixed CPU and DDR speeds. Quad NAND went from 6.99 to 1.76 seconds and microSD from 7.37 to 2.17 seconds.](docs/bootloader-timing.svg)
-
-These [RAM experiments](bootloader/README.md#ram-caching-and-media-benchmarks) timed individual changes in USB FEL recovery. They cover kernel and device tree staging, excluding DDR initialization, USB readback and Linux startup.
-
-| Improvement | What changed on the bench |
-| --- | --- |
-| [SD and NAND readers](bootloader/README.md#read-only-nand-verification) | Four-bit, multi-sector SD reads and larger NAND transfers helped cut selection and staging from 19.07 to 8.80 s on SD and 42.85 to 10.55 s on NAND. |
-| [Quad SPI](bootloader/README.md#read-only-spi-nand-timing-experiment) | At 24 MHz, four data lines reduced the NAND data read from 5.10 to 2.82 s. |
-| [SPI clock and DMA](bootloader/README.md#quad-spi-clock-and-dma-trials) | With caching and 933 MHz DDR3, increasing SPI0 from 24 to 100 MHz cut NAND staging from 1.754 to **0.901 s**. DMA took 0.920 s at 100 MHz. |
-| [CPU clock](bootloader/README.md#cpu-pll-experiment-in-fel) | Restoring the factory 1,008 MHz CPU speed reduced the uncached quad NAND benchmark from 8.15 to 7.10 s. |
-| [DDR3 training](bootloader/README.md#two-stage-ddr3-initialization) | At 933 MHz, all 128 MiB passed two memory patterns. Compared with 480 MHz DDR3, cached SD loading fell from 2.17 to 2.03 s and cached NAND loading improved by 4 ms. |
-
-The earlier free NAND loader took about 6–7 seconds on USB-C and 10–11 seconds on PoE from power connection to the visible screen. The original standalone card took about 28–30 seconds on PoE. These operator observations predate the optimized builds. The latest standalone card reached backlight at 7.35 seconds and carrier at 10.27 seconds on a software restart. Cold power-on measurements for the latest builds are still open.
-
-</details>
+**NAND status.** The installed tester runs Linux 5.10.198. The [6.18 NAND candidate](experimental/lume/README.md#nand-compatibility-and-recovery) passed simulated boot selection only. The [factory boot comparison](#free-bootloader-performance) below measures Linux 5.10 on both paths.
 
 ## Using the tester
 
@@ -130,6 +98,51 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 
 **Interpreting mixed results.** On the bench the gateway ignored ping while both public addresses replied and Microsoft HTTPS passed. **CAPTIVE PORTAL** uses the [Windows HTTP connectivity probe](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions). NONE means it received the expected response. POSSIBLE flags a redirect, a login requirement or unexpected content. A DNS error or timeout leaves portal status unknown. See the [Internet test notes](docs/development-image.md#internet-screen) for details.
 
+## Free bootloader performance
+
+**EtherGull handed off to Linux in 1.14 seconds, down from 3.33 seconds with the factory boot chain.** On the same Luckfox Lume T153, the LCD backlight came on 2.14 seconds earlier and gigabit link arrived 2.09 seconds earlier.
+
+![NAND restart comparison. Factory versus EtherGull time to Linux was 3.33 vs 1.14 seconds, backlight 5.95 vs 3.81 seconds, and Ethernet carrier 8.84 vs 6.75 seconds.](docs/nand-boot-comparison.svg)
+
+| NAND boot path | Luckfox factory chain | EtherGull free loader |
+| --- | --- | --- |
+| After the chip’s BootROM | Proprietary Boot0, OP-TEE and U-Boot | [64 KiB GPL-2.0-only first stage](bootloader/) directly to Linux |
+| DDR3 setup | Factory initialization code | [Source-built training and address checks](bootloader/ddr.c) at 480 and 933 MHz |
+| Starting all four cores | Linux calls the factory PSCI firmware | Linux starts the other cores through the [native T153 driver](bootloader/lume_smp.h) |
+| Development card | The tested U-Boot reported no MMC device | Checks FAT32 for `EGDEV.BIN` and falls back to the installed kernel |
+| Best fit | Factory evaluation, U-Boot console and firmware services | Dedicated tester, SD development and [one-shot USB recovery](bootloader/README.md#one-shot-fel-command) |
+
+The proprietary component here is the factory Boot0 stage. U-Boot and OP-TEE are open-source projects. EtherGull skips both on its direct boot path. Its native CPU support covers startup only. It does not provide a resident secure monitor, CPU hotplug or suspend.
+
+**How we measured.** One [factory restart](docs/development-image.md#production-build-27-and-free-nand-migration) used DEV D0C35A4C. The EtherGull results average [two installed NAND restarts](docs/development-image.md#ddr-selector-upgrade) using DEV 6BB14155. Both builds used Linux 5.10.198 with four cores and the same console log level. The builds differed, so these are whole-system results. The [serial timer](bootloader/README.md#comparing-serial-boot-milestones) starts at the first Boot0 or DDR banner, excluding power delivery and BootROM time. Backlight follows the first frame transfer. Ethernet link means carrier, before DHCP.
+
+### Where the two seconds went
+
+The previous free NAND loader reached Linux in [3.18 seconds](bootloader/README.md#profiling-the-installed-loader). DDR training took just 0.22 seconds. The expensive work was reading, checking and unpacking the kernel while the loader ran from uncached SRAM.
+
+The [optimized loader](bootloader/ddr_selector.c) copies the media reader into verified DDR and runs it with a cacheable stack. That puts the CRC lookup table in cached memory. On the installed board, NAND mapping finished at **0.38 s**, the payload read finished at **1.01 s**, and the loader handed control to Linux at **1.14 s**. Both DDR checks remain enabled.
+
+**[Try the free loader on microSD](#standalone-microsd)** without changing NAND. The [NAND installer](bootloader/README.md#boot0-installation) is experimental and specific to the bench board’s layout.
+
+<details>
+<summary>Earlier storage experiments and cold-start measurements</summary>
+
+![Cache off and on at fixed CPU and DDR speeds. Quad NAND went from 6.99 to 1.76 seconds and microSD from 7.37 to 2.17 seconds.](docs/bootloader-timing.svg)
+
+These [RAM experiments](bootloader/README.md#ram-caching-and-media-benchmarks) timed individual changes in USB FEL recovery. They cover kernel and device tree staging, excluding DDR initialization, USB readback and Linux startup.
+
+| Improvement | What changed on the bench |
+| --- | --- |
+| [SD and NAND readers](bootloader/README.md#read-only-nand-verification) | Four-bit, multi-sector SD reads and larger NAND transfers helped cut selection and staging from 19.07 to 8.80 s on SD and 42.85 to 10.55 s on NAND. |
+| [Quad SPI](bootloader/README.md#read-only-spi-nand-timing-experiment) | At 24 MHz, four data lines reduced the NAND data read from 5.10 to 2.82 s. |
+| [SPI clock and DMA](bootloader/README.md#quad-spi-clock-and-dma-trials) | With caching and 933 MHz DDR3, increasing SPI0 from 24 to 100 MHz cut NAND staging from 1.754 to **0.901 s**. DMA took 0.920 s at 100 MHz. |
+| [CPU clock](bootloader/README.md#cpu-pll-experiment-in-fel) | Restoring the factory 1,008 MHz CPU speed reduced the uncached quad NAND benchmark from 8.15 to 7.10 s. |
+| [DDR3 training](bootloader/README.md#two-stage-ddr3-initialization) | At 933 MHz, all 128 MiB passed two memory patterns. Compared with 480 MHz DDR3, cached SD loading fell from 2.17 to 2.03 s and cached NAND loading improved by 4 ms. |
+
+The earlier free NAND loader took about 6–7 seconds on USB-C and 10–11 seconds on PoE from power connection to the visible screen. The original standalone card took about 28–30 seconds on PoE. These operator observations predate the optimized builds. An earlier 5.10 standalone card reached backlight at 7.35 seconds and carrier at 10.27 seconds on a software restart.
+
+</details>
+
 ## Hardware and wiring
 
 - [Luckfox Lume T153](https://wiki.luckfox.com/Luckfox-Lume/Introduction/) with 128 MiB DDR3, 256 MiB SPI NAND and two Gigabit Ethernet ports.
@@ -190,7 +203,7 @@ The build also generates `build/EGDEV.BIN` for the free loader’s SD override a
 
 ### Standalone microSD
 
-After building Linux, use util-linux, dosfstools and mtools to create a standalone card image locally.
+For Linux 6.18, follow the [standalone lab card instructions](experimental/lume/README.md#standalone-microsd). For Linux 5.10, build the production target first and use util-linux, dosfstools and mtools to create the card image locally.
 
 ```sh
 scripts/build-standalone-sd.sh --fast
@@ -203,6 +216,7 @@ For subsequent updates, preserve `ethergull.ini` and use the file that matches y
 
 | Boot path | Files to copy to the FAT32 root |
 | --- | --- |
+| Linux 6.18 lab card (`--lab`) | Copy `build/upstream/images/fast/EGLAB.BIN` as `EGLAB.BIN` |
 | Fast standalone card (`--fast`) | Copy `build/fast-sd.bin` as `EGDEV.BIN` |
 | Free NAND loader with a development card | Copy `build/EGDEV.BIN` onto a card without its own loader |
 | Original standalone card (omit `--fast`) | Copy `zImage` and `linux.dtb` together from `build/sd/` |
@@ -243,7 +257,7 @@ The bootstrap pins the board's host key over serial and starts Dropbear on TCP 2
 ## Next hardware checks
 
 1. Exercise Silent, invalid-card and Development startup with physical microSD cards and check traffic on the wire.
-2. Measure PoE negotiation, SD loading and first frame separately on repeated cold starts.
+2. Validate the non-PoE jack on Linux 6.18 and test startup without a configuration card.
 3. Validate recovery and repeated power removal before field deployment.
 
 A consolidated summary screen, automatic fault explanations and saved field reports are planned. The current application presents individual diagnostic pages and keeps runtime logs in RAM.
