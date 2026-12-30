@@ -27,7 +27,7 @@ build/br/host/bin/arm-linux-gcc "$tmp/test.c" -o "$tmp/test" -lpcap
 run_arm test
 test -x "$tmp/etc/init.d/S00ethernet"
 test -x "$tmp/usr/bin/eg-lcd"
-for app in eg-profile eg-network eg-v6 eg-check eg-curl eg-internet udhcpc6 timeout; do test -x "$tmp/usr/bin/$app"; done
+for app in eg-fel eg-port-macs eg-profile eg-network eg-v6 eg-check eg-curl eg-internet udhcpc6 timeout; do test -x "$tmp/usr/bin/$app"; done
 test -x "$tmp/usr/share/udhcpc/default.script.d/eg-lease"
 run_arm bin/busybox --list > "$tmp/applets"
 for tool in udhcpc6 timeout ntpd; do grep -x "$tool" "$tmp/applets"; done

@@ -44,7 +44,7 @@ with serial.Serial(sys.argv[1] if len(sys.argv)>1 else '/dev/ttyUSB0',
                 raise RuntimeError(result[-300:])
             return result
 
-        checked("uname -r | grep -q -- '-ethergull$' && grep -q '^none / rootfs ' /proc/mounts"
+        checked("uname -r | grep -q -- '-ethergull$' && grep -Eq '^(rootfs|none) / rootfs ' /proc/mounts"
                 " && grep -q '^tmpfs /run ' /proc/mounts && grep -qx 1 /sys/class/net/eth1/carrier")
         managed = 'MANAGED' in command('test ! -x /usr/bin/eg-network || echo MANAGED')
         if managed:

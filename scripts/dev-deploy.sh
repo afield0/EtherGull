@@ -10,7 +10,7 @@ hash=$(sha256sum "$bin" | cut -d' ' -f1)
 scripts/dev-ssh --upload "$bin"
 scripts/dev-ssh "sh -s -- $hash" <<'REMOTE'
 set -eu
-grep -q '^none / rootfs ' /proc/mounts
+grep -Eq '^(rootfs|none) / rootfs ' /proc/mounts
 cd /run/egdev
 app=/usr/bin/eg-lcd
 service=/etc/init.d/S99ethergull

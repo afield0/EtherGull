@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One-shot recovery request for the Lume free loader.
+set -eu
+flag=/sys/class/rtc/rtc0/device/flag
+if [ "$#" -ne 0 ]; then
+    echo 'Usage: eg-fel' >&2
+    exit 2
+fi
+if [ ! -w "$flag" ] || [ "$(cat "$flag")" != 0x0 ]; then
+    echo 'RTC reboot flag unavailable or already set. Leaving it unchanged.' >&2
+    exit 1
+fi
+sync
+echo efex > "$flag"
+if [ "$(cat "$flag")" != 0x5a ]; then
+    echo 'FEL request did not read back. Reboot cancelled.' >&2
+    exit 1
+fi
+echo 'FEL requested. Rebooting into USB recovery.'
+exec /sbin/reboot

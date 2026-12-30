@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Run with both ports down. Only the 16-byte public T153 chip ID is read.
+set -eu
+chip_id() {
+    dump=/sys/class/sunxi_dump/dump
+    [ -d /proc/device-tree/soc@3000000/sid@3006000/chipid ] || return 1
+    [ -r "$dump" ] && [ -w "$dump" ] || return 1
+    printf '%s\n' 0x03006200,0x0300620c > "$dump" || return 1
+    awk '$1=="0x03006200:" && NF==5 {
+        for (i=2; i<=5; i++) {
+            if (length($i)!=10 || $i !~ /^0x[0-9A-Fa-f]+$/) exit 1
+            id=id tolower(substr($i,3))
+        }
+        if (length(id)==32 && id !~ /^0+$/ && id !~ /^f+$/) print id
+    }' "$dump"
+}
+set_mac() {
+    read -r current < "/sys/class/net/$1/address"
+    [ "$current" = "$2" ] || ip link set dev "$1" address "$2"
+    read -r current < "/sys/class/net/$1/address"
+    [ "$current" = "$2" ]
+}
+if id=$(chip_id) && [ "${#id}" = 32 ]; then
+    # Reserve the bottom bit for the port. Set the local bit and clear multicast.
+    hash=$(printf 'EtherGull/Lume/MAC/v1/%s' "$id" | sha256sum)
+    base=$(printf '%.12s' "$hash" | sed 's/../& /g')
+    set -- $base
+    [ "$#" = 6 ] || exit 1
+    stem=$(printf '%02x:%s:%s:%s:%s' "$(((0x$1 & 252) | 2))" "$2" "$3" "$4" "$5")
+    a=$(printf '%s:%02x' "$stem" "$((0x$6 & 254))")
+    b=$(printf '%s:%02x' "$stem" "$((0x$6 | 1))")
+    set_mac eth0 "$a"
+    set_mac eth1 "$b"
+    exit 0
+fi
+echo "Chip ID unavailable, using driver addresses with duplicate detection" >&2
+read -r first < /sys/class/net/eth0/address
+read -r second < /sys/class/net/eth1/address
+[ "$first" = "$second" ] || exit 0
+# sysfs formats both as six lowercase octets. Preserve the chip-derived suffix,
+# set the local bit and toggle a separate bit even for an already-local input.
+prefix=${first%%:*}
+[ $((0x$prefix & 1)) -eq 0 ] || exit 1
+other=$(printf '%02x:%s' "$(((0x$prefix | 2) ^ 16))" "${first#*:}")
+ip link set dev eth1 address "$other"
+read -r second < /sys/class/net/eth1/address
+[ "$first" != "$second" ] && [ "$other" = "$second" ]

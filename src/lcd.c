@@ -215,7 +215,7 @@ static void live(void)
         fclose(cmdline);
     }
     Links links = {.boot = boot_source(command_line)};
-    printf("EtherGull %s bootloader / kernel: %s\n", EG_VERSION, links.boot);
+    printf("EtherGull %s bootloader / kernel: %s\n", EG_VERSION, boot_route(command_line));
     Diagnostics diag[2] = {0};
     Listener listeners[2] = {0};
     int64_t page_start = 0;

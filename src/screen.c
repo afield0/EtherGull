@@ -21,13 +21,14 @@ static void errors(Surface *s, int center_x, int64_t count)
 }
 
 // The card can provide a profile even when the kernel came from NAND.
-const char *boot_source(const char *cmdline)
+static const char *boot_path(const char *cmdline, int compact)
 {
-    static const struct { const char *tag, *label; } paths[] = {
-        {"sd", "SD / SD"}, {"nand-sd", "NAND / SD"}, {"nand", "NAND / NAND"},
-        {"uboot-nand", "U-BOOT / NAND"}, {"uboot-sd", "U-BOOT / SD"},
-        {"sdtest", "U-BOOT / SD"}, {"uboot-ram", "U-BOOT / RAM"},
-        {"fel", "FEL / USB"}, {"fel-sd", "FEL / SD"}
+    static const struct { const char *tag, *route, *label; } paths[] = {
+        {"sd", "SD / SD", "SD"}, {"nand-sd", "NAND / SD", "DEV"},
+        {"nand", "NAND / NAND", "NAND"}, {"uboot-nand", "U-BOOT / NAND", "NAND"},
+        {"uboot-sd", "U-BOOT / SD", "SD"}, {"sdtest", "U-BOOT / SD", "SD"},
+        {"uboot-ram", "U-BOOT / RAM", "DEV"}, {"fel", "FEL / USB", "DEV"},
+        {"fel-sd", "FEL / SD", "DEV"}
     };
     const char *prefix = "ethergull_source=";
     const char *label = NULL;
@@ -42,12 +43,15 @@ const char *boot_source(const char *cmdline)
             for (size_t i=0; i<sizeof(paths)/sizeof(paths[0]); ++i)
                 if (n == strlen(prefix)+strlen(paths[i].tag) &&
                     !strncmp(value, paths[i].tag, strlen(paths[i].tag)))
-                    label = paths[i].label;
+                    label = compact ? paths[i].label : paths[i].route;
         }
         cmdline += n;
     }
     return label ? label : "UNKNOWN";
 }
+
+const char *boot_source(const char *cmdline) { return boot_path(cmdline, 1); }
+const char *boot_route(const char *cmdline) { return boot_path(cmdline, 0); }
 
 static void header(Surface *s, const Links *links)
 {
@@ -78,23 +82,31 @@ void draw_links(Surface *s, const Links *links)
     header(s, links);
     const Port *p = &links->ports[links->active];
     if (p->state == UP) {
-        center(s, 120, 73, 2, MINT, "LINK UP");
+        center(s, 120, 70, 2, MINT, "LINK UP");
         if (p->mbps && p->mbps <= 1000) {
             char buf[8];
             snprintf(buf, sizeof(buf), "%u", p->mbps);
-            center(s, 120, 96, 8, ICE, buf);
-            center(s, 120, 163, 2, MINT, "Mbps");
-        } else center(s, 120, 119, 2, ICE, "SPEED UNKNOWN");
+            int width = text_width(buf, 7);
+            int x = (WIDTH-width-12-text_width("Mbps", 2))/2;
+            text_at(s, x, 92, 7, ICE, buf);
+            text_at(s, x+width+12, 127, 2, MINT, "Mbps");
+        } else center(s, 120, 110, 2, ICE, "SPEED UNKNOWN");
     } else {
         int down = p->state == DOWN;
-        center(s, 120, 94, 4, down ? AMBER : MUTED, down ? "NO LINK" : "WAITING");
-        center(s, 120, 143, 2, ICE, down ? "CONNECT ETHERNET" : "CHECKING PORTS");
+        center(s, 120, 79, 4, down ? AMBER : MUTED, down ? "NO LINK" : "WAITING");
+        center(s, 120, 118, 2, ICE, down ? "CONNECT ETHERNET" : "CHECKING PORTS");
     }
-    rect(s, 12, 190, WIDTH-24, 1, RULE);
     const char *duplex = p->full == ON ? "FULL DUPLEX" : p->full == OFF ? "HALF DUPLEX" : "DUPLEX --";
     const char *autoneg = p->autoneg == ON ? "AUTO NEG ON" : p->autoneg == OFF ? "AUTO NEG OFF" : "AUTO NEG --";
-    center(s, 120, 202, 2, p->full == OFF ? AMBER : ICE, duplex);
-    center(s, 120, 227, 2, ICE, autoneg);
+    center(s, 120, 151, 2, p->full == OFF ? AMBER : ICE, duplex);
+    center(s, 120, 172, 2, ICE, autoneg);
+    rect(s, 10, 194, WIDTH-20, 1, RULE);
+    for (int i = 0; i < 2; ++i) {
+        const char *mac = links->ports[i].mac;
+        int y = 204 + 24*i;
+        text_at(s, 5, y+4, 1, i == links->active ? CYAN : MUTED, i ? "ETH1" : "ETH0");
+        text_at(s, 33, y, 2, i == links->active ? ICE : MUTED, *mac ? mac : "--");
+    }
     rect(s, 0, 252, WIDTH, 68, PANEL);
     rect(s, 119, 261, 1, 48, RULE);
     center(s, 60, 262, 2, MUTED, "RX ERRORS");
@@ -142,10 +154,11 @@ void draw_neighbor(Surface *s, const Links *links, const Neighbor *ad)
 #include "diagnostics.h"
 #include <stdlib.h>
 
-static void row(Surface *s,int n,const char *key,const char *value)
+static void spaced_row(Surface *s,int n,const char *key,const char *value,int height)
 {
-    int y=76+n*41;
-    if (n%2==0) rect(s,0,y-4,WIDTH,41,PANEL);
+    int y=72+n*height;
+    if (n%2==0) rect(s,0,y,WIDTH,height,PANEL);
+    y+=(height-32)/2;
     text_at(s,10,y,2,MUTED,key);
     if (!*value) value="--";
     int scale=text_width(value,2)>WIDTH-20?1:2;
@@ -154,6 +167,11 @@ static void row(Surface *s,int n,const char *key,const char *value)
               !strcmp(value,"POSSIBLE") || !strcmp(value,"CERT") || !strcmp(value,"CLOCK") || !strcmp(value,"TIMEOUT") ? AMBER :
               (!strcmp(value,"PASS") || !strcmp(value,"NONE")) ? MINT : ICE;
     text_at(s,WIDTH-10-text_width(value,scale),y+18+(scale==1?3:0),scale,color,value);
+}
+
+static void row(Surface *s,int n,const char *key,const char *value)
+{
+    spaced_row(s,n,key,value,41);
 }
 
 static const char *match(const char *wanted,const char *got)
@@ -222,12 +240,13 @@ void draw_diag(Surface *s,const Links *links,const Diagnostics *d,const Listener
         }
         break;
     case HEALTH:
-        snprintf(x,sizeof(x),"%lld S",(long long)(now-d->since)); row(s,0,"STABLE",x);
-        snprintf(x,sizeof(x),"%u",d->drops); row(s,1,"DROPS",x);
-        snprintf(x,sizeof(x),"%.2f",d->rate); row(s,2,"ERRORS/S",d->rx<0||d->tx<0?"":x);
-        row(s,3,"PAIR TEST","UNAVAILABLE");
-        row(s,4,"CONFIG",d->source);
-        row(s,5,"CAPTURE",l->handle?"ON":"RETRY");
+        snprintf(x,sizeof(x),"%lld S",(long long)(now-d->since));
+        spaced_row(s,0,"STABLE",x,62);
+        snprintf(x,sizeof(x),"%u",d->drops);
+        spaced_row(s,1,"DROPS",x,62);
+        snprintf(x,sizeof(x),"%.2f",d->rate);
+        spaced_row(s,2,"ERRORS/S",d->rx<0||d->tx<0?"":x,62);
+        spaced_row(s,3,"CONFIG",d->source,62);
         break;
     case IPV6:
         text_at(s,10,76,2,MUTED,l->ra_until>now?"RA PREFIX":"RA NOT SEEN");

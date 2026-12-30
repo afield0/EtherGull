@@ -3,6 +3,10 @@ case "$interface" in eth0|eth1) ;; *) exit 1;; esac
 file=/run/eg-$interface.lease
 case "$1" in
   bound|renew)
-    printf '%s %s %s\n' "${ip:--}" "${serverid:--}" "${lease:--}" > "$file.tmp" && mv "$file.tmp" "$file" ;;
+    printf '%s %s %s\n' "${ip:--}" "${serverid:--}" "${lease:--}" > "$file.tmp" && mv "$file.tmp" "$file" || exit 1
+    if [ "$1" = bound ]; then
+        read -r uptime _ < /proc/uptime
+        echo "EtherGull DHCP bound on $interface at ${uptime}s"
+    fi ;;
   deconfig|nak) rm -f "$file";;
 esac

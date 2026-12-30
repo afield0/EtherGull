@@ -19,7 +19,8 @@ int main(void)
 {
     Links links = {
         .active = 1, .boot = boot_source("ethergull_source=sd"),
-        .ports = {{.state=DOWN}, {.state=UP, .mbps=1000, .full=ON, .autoneg=ON}}
+        .ports = {{.state=DOWN, .mac="02:AB:CD:12:34:50"},
+                  {.state=UP, .mac="02:AB:CD:12:34:51", .mbps=1000, .full=ON, .autoneg=ON}}
     };
     Neighbor lldp = {.protocol=LLDP, .name="access-03", .port="Gi1/0/17",
                      .address="192.0.2.10", .management=true, .vlan=78, .ttl=120};

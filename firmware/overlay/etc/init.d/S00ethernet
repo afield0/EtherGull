@@ -6,6 +6,10 @@
         echo "EtherGull Ethernet driver failed" >/dev/console
         exit 1
     fi
+    if ! /usr/bin/eg-port-macs; then
+        echo "EtherGull Ethernet address setup failed" >/dev/console
+        exit 1
+    fi
     for dev in eth0 eth1; do
         if [ ! -e "/sys/class/net/$dev" ]; then
             echo "EtherGull missing $dev" >/dev/console

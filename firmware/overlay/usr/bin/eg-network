@@ -26,12 +26,29 @@ config=$(choose_profile) || config='silent no no - - - INVALID no'
 echo "$config" >/run/eg-profile
 read -r mode checks ipv6 speed vlan router source internet </run/eg-profile
 case "$mode" in active|development) ;; *) exit 0;; esac
-up() { grep -qx 1 "/sys/class/net/$1/carrier"; }
+up() {
+    read -r carrier < "/sys/class/net/$1/carrier" && [ "$carrier" = 1 ]
+}
+wait_for_link() {
+    # During initial negotiation avoid a full extra second before DHCP.
+    # Back off when left unplugged. Profile selection must finish first.
+    quick=50
+    while :; do
+        if up eth1; then dev=eth1; return
+        elif [ "$mode" = active ] && up eth0; then dev=eth0; return
+        fi
+        if [ "$quick" -gt 0 ]; then
+            quick=$((quick-1))
+            sleep 0.1 || sleep 1
+        else
+            sleep 1
+        fi
+    done
+}
 while :; do
-    if up eth1; then dev=eth1
-    elif [ "$mode" = active ] && up eth0; then dev=eth0
-    else sleep 1; continue
-    fi
+    wait_for_link
+    read -r uptime _ < /proc/uptime
+    echo "EtherGull DHCP start on $dev at ${uptime}s"
     echo "$dev" >/run/eg-port
     udhcpc -f -i "$dev" -p /run/eg-v4.pid -A 15 >/run/eg-v4.log 2>&1 &
     v4=$!

@@ -26,10 +26,16 @@ static Port sample(int i, int fd)
         .rx_errors = value(i, "statistics/rx_errors"),
         .tx_errors = value(i, "statistics/tx_errors"),
     };
-    if (p.state == MISSING) return p;
     struct ethtool_cmd cmd = {.cmd = ETHTOOL_GSET};
     struct ifreq req = {0};
     snprintf(req.ifr_name, sizeof(req.ifr_name), "eth%d", i);
+    // Query both local interfaces, including an unplugged or down port.
+    if (!ioctl(fd, SIOCGIFHWADDR, &req)) {
+        const unsigned char *a = (const unsigned char *)req.ifr_hwaddr.sa_data;
+        snprintf(p.mac, sizeof(p.mac), "%02X:%02X:%02X:%02X:%02X:%02X",
+                 a[0], a[1], a[2], a[3], a[4], a[5]);
+    }
+    if (p.state == MISSING) return p;
     req.ifr_data = (void *)&cmd;
     if (!ioctl(fd, SIOCETHTOOL, &req)) {
         p.autoneg = cmd.autoneg == AUTONEG_ENABLE ? ON : OFF;

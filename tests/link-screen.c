@@ -35,18 +35,30 @@ static void update(Links *links, enum Carrier a, enum Carrier b, int expected)
 
 int main(int argc, char **argv)
 {
-    assert(!strcmp(boot_source("rootfs ethergull_source=nand-sd quiet"), "NAND / SD"));
-    assert(!strcmp(boot_source("ethergull_source=nand\n"), "NAND / NAND"));
-    assert(!strcmp(boot_source("ethergull_source=uboot-nand"), "U-BOOT / NAND"));
-    assert(!strcmp(boot_source("ethergull_source=fel"), "FEL / USB"));
+    assert(!strcmp(boot_source("rootfs ethergull_source=nand-sd quiet"), "DEV"));
+    assert(!strcmp(boot_source("ethergull_source=nand\n"), "NAND"));
+    assert(!strcmp(boot_source("ethergull_source=uboot-nand"), "NAND"));
+    assert(!strcmp(boot_source("ethergull_source=fel"), "DEV"));
     assert(!strcmp(boot_source("ethergull_source=sdx"), "UNKNOWN"));
     assert(!strcmp(boot_source("xethergull_source=sd"), "UNKNOWN"));
     assert(!strcmp(boot_source("ethergull_source=sd ethergull_source=nand"), "UNKNOWN"));
     assert(!strcmp(boot_source("quiet -- ethergull_source=sd"), "UNKNOWN"));
+    assert(!strcmp(boot_source("ethergull_source=uboot-sd"), "SD"));
+    assert(!strcmp(boot_source("ethergull_source=uboot-ram"), "DEV"));
+    assert(!strcmp(boot_source("ethergull_source=fel-sd"), "DEV"));
+    assert(!strcmp(boot_route("ethergull_source=sd"), "SD / SD"));
+    assert(!strcmp(boot_route("ethergull_source=nand-sd"), "NAND / SD"));
+    assert(!strcmp(boot_route("ethergull_source=nand"), "NAND / NAND"));
+    assert(!strcmp(boot_route("ethergull_source=fel"), "FEL / USB"));
     Links links = {.boot=boot_source("ethergull_source=sd")};
-    assert(!strcmp(links.boot, "SD / SD"));
+    assert(!strcmp(links.boot, "SD"));
     update(&links, MISSING, MISSING, 0);
     update(&links, DOWN, DOWN, 0);
+    strcpy(links.ports[0].mac, "02:AB:CD:12:34:50");
+    strcpy(links.ports[1].mac, "02:AB:CD:12:34:51");
+    update(&links, DOWN, DOWN, 0);
+    assert(pixels > 0);
+    assert(33+text_width(links.ports[1].mac,2) <= WIDTH);
     links.ports[0].mbps = 1000;
     links.ports[0].full = ON;
     links.ports[0].autoneg = ON;
@@ -59,6 +71,10 @@ int main(int argc, char **argv)
     }
     update(&links, UP, DOWN, 0);
     assert(pixels == 0);
+    // The last digit of the unplugged port must be visible and refresh independently.
+    links.ports[1].mac[16] = 'F';
+    update(&links, UP, DOWN, 0);
+    assert(pixels > 0 && pixels < 1024);
     links.ports[0].rx_errors++;
     update(&links, UP, DOWN, 0);
     assert(pixels > 0 && pixels < 1024);
