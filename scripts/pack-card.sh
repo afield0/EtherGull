@@ -20,12 +20,11 @@ ram=build/upstream/obj/usr/initramfs_data.cpio
 cpio -i --quiet --to-stdout bin/eg-lcd <"$ram" | cmp - build/upstream/eg-lcd
 grep -aFq "6.18 $version" build/upstream/eg-lcd
 cpio -it --quiet <"$ram" >build/initramfs-files
-if grep -Ei 'authorized_keys|ssh[.]pub|host_key|/ssh-host|etc/ethergull.ini|[.]key$' build/initramfs-files ||
-   grep -aEl -- '-----BEGIN ([A-Z0-9]+ )?PRIVATE KEY-----' "$ram" "$card" ||
-   find . -path ./build -prune -o -type f -print0 | xargs -0 -s 1048576 grep -aEl -- '-----BEGIN ([A-Z0-9]+ )?PRIVATE KEY-----'; then
+if grep -Ei 'authorized_keys|ssh[.]pub|host_key|/ssh-host|etc/ethergull.ini|[.]key$' build/initramfs-files; then
     echo 'Unexpected key or personal configuration' >&2
     exit 1
 fi
+python3 -B scripts/check-release.py "$ram" "$card"
 mkdir ../artifacts
 out=$(realpath ../artifacts)
 xz -T2 -3 -c "$card" >"$out/$name.img.xz"

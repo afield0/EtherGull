@@ -99,7 +99,7 @@ def profile_pair(images, profile):
     return ram_files(images, {'etc/ethergull.ini':data})
 
 
-def ram_files(images, files):
+def ram_files(images, files, *, executable=None):
     import tempfile
     from pathlib import Path
     (dt_addr, tree), (kernel_addr, kernel) = images
@@ -110,6 +110,8 @@ def ram_files(images, files):
             path = folder/name
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(data)
+            if name == executable:
+                path.chmod(0o700)
         cpio = subprocess.check_output(['cpio','--quiet','-o','-H','newc','--owner=0:0'],
                                        input=''.join(name+'\n' for name in files).encode(),cwd=folder)
         if len(cpio)>0x1000000:

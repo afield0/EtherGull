@@ -865,3 +865,19 @@ The persistent card and gi17 hook completed three full 5.10.198-ethergull RAM bo
 | Serial login | 4.066 s | 4.116 s | 4.076 s |
 
 All three launches confirmed four CPUs and a 24 MHz physical timer. These times exclude PoE, DDR setup and USB transfer. The first boot had 103952 KiB total and 76744 KiB available at the sample. The PoE interface eth0 negotiated 1000 Mb/s full duplex at kernel time 7.257 s and acquired IPv4. BusyBox SHA-256 over 32 MiB of zeros took 3.74 s (8.56 MiB/s) using the FEL initialization path. The 5.10 baseline zImage SHA-256 was `a0101ae4622b8affd4a6689dacd96c2eb805c3bd02d6313acf07f13fe285b67e`.
+
+### USB-only boot backup and update rehearsal
+
+This experimental path targets an already migrated bench Lume with two matching SDK-free GPL loaders and the W25N02KV layout. It requires a trusted local build, the exact previous EG01 image and a fresh FEL session with the card out. Do not use a factory board for the updater. From the root after building the 6.18 system, run the following read-only rehearsal with your own USB address and new backup path.
+
+```sh
+make -C bootloader nand audit
+python3 -B bootloader/usb_update.py --device BUS:DEVICE \
+    --previous /path/to/installed.eg01 --backup recovery/new-trial
+```
+
+The tool checks the FEL ROM, board ID continuity, NAND identity, physical Boot0 slots, loader digest, device tree, installed image and logical boot volume. It reads the boot regions twice, saves private copies with checksums and stages a one-shot Linux RAM checker. A successful check requests a fresh FEL enumeration. The host then reads back both regions again. The console is optional. The board stays in FEL with DDR initialized. Power-cycle normally to return to NAND.
+
+For backup alone, run `install.py --device BUS:DEVICE init` followed by `install.py --device BUS:DEVICE capture --backup NEW_DIRECTORY`. For Android payloads an exact `--reference` is required. These captures cover Boot0 and the logical boot volume only. Keep a separate full factory backup. Never pass an upgraded capture to a factory restore procedure.
+
+The separate explicit installation option permits a single-slot UBI boot update and requires a matching candidate SHA-256. It does not replace Boot0. It remains experimental. A loss of power or missing return to FEL requires inspection before further action. Software simulations of interruption cannot establish recovery on hardware.

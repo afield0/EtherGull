@@ -59,6 +59,22 @@ with tempfile.TemporaryDirectory() as tmp:
     (work/'sys/class/ubi/ubi0/ro_mode').write_text('0\n')
     for bad in [old, bundle(1, 2), new[:-1], new[:-1]+b'X']:
         run('install', bad)
+    # Model update interruption at erase, a partial write, and a complete
+    # payload with the UBI update marker still set. Never clear it in firmware.
+    marker = work/'sys/class/ubi/ubi0_4/upd_marker'
+    for length in (0, 20, len(new)//2, len(new)):
+        marker.write_text('1\n')
+        volume.write_bytes(new[:length].ljust(cap, b'\xff'))
+        run('check', new)
+        run('install', new)
+        marker.write_text('0\n')
+        run('install', new)
+    volume.write_bytes(old.ljust(cap, b'\xff'))
+    for fault in ('ubi/ubi0_4/corrupted', 'mtd/mtd4/ecc_failures', 'ubi/ubi0_4/upd_marker'):
+        flag = work/'sys/class'/fault
+        flag.write_text('1\n')
+        run('install', new)
+        flag.write_text('0\n')
     run('install', new, True)
     assert volume.read_bytes() == new.ljust(cap, b'\xff')
     run('install', new)

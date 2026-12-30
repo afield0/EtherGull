@@ -16,6 +16,13 @@ test "$(choose_profile)" = 'active yes yes - - - DEFAULT yes yes yes'
 cp tests/bench/ethergull.ini "$tmp/ethergull.ini"
 test "$(choose_profile)" = 'active yes yes 1000 42 192.0.2.1 RAM yes no yes'
 touch "$tmp/dev/mmcblk0"
+invalid='silent no no - - - INVALID no no no'
+test "$(choose_profile)" = "$invalid"
+printf 'mode=active\neth0=typo\n' >"$tmp/mnt/profile/ethergull.ini"
+test "$(choose_profile)" = "$invalid"
+head -c 4097 /dev/zero >"$tmp/mnt/profile/ethergull.ini"
+test "$(choose_profile)" = "$invalid"
+test ! -e "$tmp/run/gull.pub"
 printf 'mode=silent\n' >"$tmp/mnt/profile/ethergull.ini"
 ssh-keygen -q -t ed25519 -N '' -f "$tmp/id"
 cp "$tmp/id.pub" "$tmp/mnt/profile/ssh.pub"

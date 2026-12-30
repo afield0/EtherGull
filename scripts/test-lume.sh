@@ -5,12 +5,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 (cd build && sha256sum -c SHA256SUMS-6.18)
 python3 -B bootloader/test_lab_boot.py
+make -s -C bootloader nand test-audit
+python3 -B bootloader/test_usb_update.py
 make -s -C bootloader test-splash-sd test-upstream-nand test-cpu-clock test-ddr-cal
 python3 -B tests/boot-volume.py
 for t in profiles boot-profile card-ssh port-macs internet; do
     "tests/$t.sh"
 done
 sh tests/link-wait.sh
+bash tests/release-check.sh
 scripts/test-lcd.sh
 
 # Run the actual ARM binaries embedded in the Linux image.

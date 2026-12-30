@@ -52,6 +52,17 @@ def audit(command, reference, backup):
     check(expected.startswith(b'ANDROID!') and len(expected) <= 80*leb,
           'expected installed Android boot image')
     check(not backup or not backup.exists(), 'backup must be a new file')
+    captured = read_volume(command, expected)
+    if backup:
+        with backup.open('xb') as f:
+            f.write(captured)
+        backup.chmod(0o600)
+    print('Installed boot image verified', len(captured), hashlib.sha256(captured).hexdigest())
+
+
+def read_volume(command, expected=None):
+    # A full capture preserves the erased tail of the 80-LEB boot volume.
+    leb = 126976
     entry = 0x44030000
     code = (OUT / 'audit.bin').read_bytes()
     check(0 < len(code) < 0x3000, 'invalid audit binary')
@@ -69,25 +80,29 @@ def audit(command, reference, backup):
         if (first-57)%512 == 0:
             print(f'Scanning UBI blocks from {first}', flush=True)
     mapping = struct.unpack('<80H', read_ram(command, 0x44020000, 160))
-    count = (len(expected)+leb-1)//leb
-    print(f'Boot volume: {sum(bool(x) for x in mapping)} mapped blocks, need {count}', flush=True)
-    check(all(57 <= x < 2048 for x in mapping[:count]) and len(set(mapping[:count])) == count,
-          'incomplete or duplicate boot map')
+    used = [x for x in mapping if x]
+    check(used and all(57 <= x < 2048 for x in used) and len(set(used)) == len(used),
+          'missing, invalid or duplicate boot mapping')
+    size = len(expected) if expected is not None else len(mapping)*leb
+    count = (size+leb-1)//leb
+    print(f'Boot volume: {len(used)} mapped blocks, inspecting {count}', flush=True)
     captured = bytearray()
     for index in range(count):
-        invoke(2048+index)
         start = index*leb
-        piece = expected[start:start+leb]
-        data = read_ram(command, 0x44100000, len(piece))
-        check(data == piece, f'boot payload mismatch at LEB {index}, PEB {mapping[index]}')
+        length = min(leb, size-start)
+        if mapping[index]:
+            invoke(2048+index)
+            data = read_ram(command, 0x44100000, length)
+        else:
+            check(expected is None, 'incomplete boot map')
+            data = b'\xff'*length
+        if expected is not None:
+            check(data == expected[start:start+length],
+                  f'boot payload mismatch at LEB {index}, PEB {mapping[index]}')
         captured.extend(data)
         if not index%8:
             print(f'Checked {index+1}/{count} logical blocks', flush=True)
-    if backup:
-        with backup.open('xb') as f:
-            f.write(captured)
-        backup.chmod(0o600)
-    print('Installed boot image verified', len(captured), hashlib.sha256(captured).hexdigest())
+    return bytes(captured)
 
 
 def cpu_snapshot(command):
@@ -114,7 +129,7 @@ def main():
     parser.add_argument('--device', required=True)
     parser.add_argument('--tool', default='sunxi-fel')
     parser.add_argument('--sudo', action='store_true')
-    parser.add_argument('action', choices=['init', 'init933', 'init-fast', 'identify', 'backup', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench', 'cpu-clock', 'cpu-snapshot', 'secondary', 'boot-smp', 'boot-lab', 'performance'])
+    parser.add_argument('action', choices=['init', 'init933', 'init-fast', 'identify', 'backup', 'capture', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench', 'cpu-clock', 'cpu-snapshot', 'secondary', 'boot-smp', 'boot-lab', 'performance'])
     parser.add_argument('--core', type=int, choices=[1,2,3])
     parser.add_argument('--backup', type=Path)
     parser.add_argument('--expect', choices=['sd','nand'], help='fail if selection differs')
@@ -351,6 +366,11 @@ def main():
                 upload(command, launcher, code)
                 upload(command, 0x43000000, tree)
                 enter(command, port, 'selected-serial.log')
+        return
+    if args.action == 'capture':
+        from usb_backup import capture
+        check(args.backup and not args.backup.exists(), 'use a new --backup directory')
+        capture(command, args.backup, args.reference)
         return
     if args.action == 'audit':
         audit(command, args.reference, args.backup)
