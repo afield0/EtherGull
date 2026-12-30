@@ -6,6 +6,25 @@ EtherGull’s [GPL-2.0-only](../LICENSE) first stage boots Linux directly from S
 
 **Start with [standalone microSD](#standalone-microsd-experiment).** The card keeps the factory NAND installation intact. Power off and remove it to return to the installed system. The separate FEL updater is restricted to the bench NAND layout. The boot path only reads media.
 
+## Building without the Luckfox SDK
+
+Run [the upstream build](../README.md#build-and-test) from the project root. The standalone card uses `build/splash/ddr-card.bin`. To rebuild the NAND loader alone with the ARM and RISC-V tools available, run `make -C bootloader upstream-nand`. This links an EG01-only selector without the compatibility header, archived Android images or factory files. The new loader is in `build/upstream-nand/`, separate from `build/splash-nand/` used for the earlier installation. Test the matched SD and NAND artifacts with `scripts/test-lume.sh`. The `fel_reset.py --upstream-nand` option selects this new loader for a RAM rehearsal on a compatible board that already has a 6.18 EG01 volume. It does not install the loader.
+
+## Clock and storage trials
+
+The 6.18 SD and splash NAND targets use a 1,008 MHz CPU and 480 MHz DDR3. A mixed-copy trial at 933 MHz DDR3 failed at 1,200 MHz CPU. Another at 1,008 MHz CPU found one byte differing by 0x04 in 800 copies, even after re-centering both lanes. Source hashes still matched. Boot-time validation alone cannot detect this intermittent failure. Keep the calibrator for RAM experiments. The `calibrated-nand` target compresses only the FEL rehearsal body with LZ4 to fit the SRAM upload window.
+
+With DDR3 fixed at 480 MHz, two FEL starts of the same SD kernel gave these results from the first DDR banner. Each passed 800 byte comparisons across four workers.
+
+| CPU | Time for 50 copy/CRC checks | Link frame |
+| --- | ---: | ---: |
+| 1,008 MHz | 6.69–6.70 s | 3.215 s |
+| 1,200 MHz | 5.85 s | 3.172 s |
+
+The opt-in `CPU_TRIAL_1200` build checks SID speed code 0x26. The BSP vf0602 table lists 900 mV at 1,008 MHz and 1,000 mV at 1,200 MHz. We neither measured nor changed the core voltage. A passing short run does not qualify this setting for continuous use.
+
+The lab SD reader now clocks four-bit transfers at 25 MHz, combines consecutive FAT clusters up to 64 KiB and retains the one-bit 12 MHz retry. A 7.06 MB payload took 0.628 s versus 1.413 s on the previous path. The 8.25 MB LZ4 image took 0.733 s. These reads use programmed I/O. The ARM waits up to 500 ms for the E907 to finish the splash if the SD read finishes early. LCD wiring and SPI rates are unchanged.
+
 ## Factory DDR calibration
 
 On this bench Lume the original Luckfox Boot0 uses a saved NAND boot parameter page. The live read-only `boot_param` partition matched the original backup and the ID in the record matched the board. The boot log reports Boot0 0a84c8b0, DDR3 at 933 MHz, geometry 0x30da and a 128 MiB simple test pass. The full record is board-specific. Keep it private with the recovery backup.
@@ -41,13 +60,13 @@ The calibration fields changed together, so the contribution of each field remai
 
 ### Automatic calibration on the 6.18 SD images
 
-Both `lab-card` and `splash-trial` start at 480 MHz, retry the initial address test once with fresh training if necessary, then target 933 MHz. The bootloader and stack remain in SRAM. The SD loader reads one 2 KiB SPI NAND page at offset 0x700000, without writing to NAND. The [record decoder](ddr_record.h) checks the page sum, signature, chip ID, known DDR3 profile and value ranges. The sum detects corruption but provides no authentication. A valid record supplies the reference voltages, command/address delay and per-bit delays. The loader remeasures the common phase and strobe windows on both lanes before accepting the profile. The SD kernel and filesystem remain independent of the NAND kernel.
+With `LAB_DDR=-DDDR_CAL`, both `lab-card` and `splash-trial` start at 480 MHz, retry the initial address test once with fresh training if necessary, then target 933 MHz. The bootloader and stack remain in SRAM. The SD loader reads one 2 KiB SPI NAND page at offset 0x700000, without writing to NAND. The [record decoder](ddr_record.h) checks the page sum, signature, chip ID, known DDR3 profile and value ranges. The sum detects corruption but provides no authentication. A valid record supplies the reference voltages, command/address delay and per-bit delays. The loader remeasures the common phase and strobe windows on both lanes before accepting the profile. The SD kernel and filesystem remain independent of the NAND kernel.
 
 If the record is absent, unreadable or incompatible, the [GPL calibrator](ddr_scan.h) starts with neutral data taps. It varies the reference field and lane delays, writes and reads mixed patterns with caches off and records contiguous error-free windows. It uses the relative bit centers to adjust individual delays, then measures the common window again. Each byte lane must have at least eight consecutive passing settings. The correction slopes come from measured perturbations on one board. The command/address delay retains the original GPL default during independent measurement. The calibrator does not attempt to recreate every factory trimming step.
 
 Both paths require hardware training, a scattered address test and mixed-data readback before loading the kernel. Failure resets DDR and attempts a fresh 480 MHz boot. Failed recovery stops before using DRAM. Measured settings last until reset, so a board without a usable record repeats calibration each time. Serial reports `DDR factory record` or `DDR auto calibration`, followed by `DDR validated 933 MHz` or `DDR fallback 480 MHz`. Each `DDR lane` line contains the lane, reference, phase, strobe and four packed delay words in hexadecimal.
 
-Two FEL rehearsals disabled the record reader at compile time with `make -C bootloader splash-trial SPLASH_TEST=-DDDR_FORCE_MEASURE`. Rebuild without this flag for normal use. Each independent run passed 150 two-worker and 300 four-worker checks. The DDR channel peaked at 60.7 °C and 58.3 °C respectively. All numbers below are decimal register codes, with lane 0 first.
+Two FEL rehearsals disabled the record reader at compile time with `make -C bootloader splash-trial LAB_DDR=-DDDR_CAL SPLASH_TEST=-DDDR_FORCE_MEASURE`. Rebuild without this flag for normal use. Each independent run passed 150 two-worker and 300 four-worker checks. The DDR channel peaked at 60.7 °C and 58.3 °C respectively. All numbers below are decimal register codes, with lane 0 first.
 
 | Profile | Reference | Phase | Strobe | 50 checks |
 | --- | --- | --- | --- | --- |
@@ -548,7 +567,7 @@ for mode in s p p s s p; do
 done
 ```
 
-Run `scripts/build-lume.sh` to build one kernel for both boot paths. The build includes the CPU method in the ARM platform object without modifying the SDK. The factory `out/lume.dtb` retains PSCI over SMC. The FEL, SD, NAND and SD override trees select the native method and physical timer. When pinning older Android images, the compatibility loader limits any kernel different from the current `out/zImage` to one CPU. Rebuild the loader pins when changing kernels.
+Run `scripts/build-legacy.sh` to build one kernel for both boot paths. The build includes the CPU method in the ARM platform object without modifying the SDK. The factory `out/lume.dtb` retains PSCI over SMC. The FEL, SD, NAND and SD override trees select the native method and physical timer. When pinning older Android images, the compatibility loader limits any kernel different from the current `out/zImage` to one CPU. Rebuild the loader pins when changing kernels.
 
 To rehearse the standard image, generate a FEL manifest and test the linked CPU callbacks and all five direct device trees.
 

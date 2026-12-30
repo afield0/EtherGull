@@ -17,13 +17,13 @@ The 2-inch portrait display cycles through results automatically. With the PoE m
 EtherGull also includes a board support project for the **Luckfox Lume (Allwinner T153)**. We’ve booted **Linux 6.18.71** on all four ARM Cortex-A7 cores from a standalone microSD card and over USB FEL. You can try the port without changing factory NAND.
 
 - **[GPL-2.0-only bootloader](bootloader/)** — The BootROM loads a 64 KiB first stage that trains DDR3, reads microSD or SPI NAND and jumps directly to Linux. It runs without the proprietary Luckfox Boot0, OP-TEE or U-Boot. [Linux starts the secondary cores](bootloader/lume_smp.h).
-- **[Linux 6.18 board support](experimental/lume/README.md)** — The port uses the upstream kernel with a [Lume device tree](experimental/lume/lume.dts), [board-specific I/O setup](experimental/lume/io.h) and a [SPI FIFO reset fix](experimental/lume/spi-reset.patch). The 6.18 card runs the CPU at 1,008 MHz and targets [933 MHz DDR3](bootloader/README.md#automatic-calibration-on-the-618-sd-images) using the board’s saved calibration or an independent GPL calibration sweep, with 480 MHz recovery.
+- **[Linux 6.18 board support](experimental/lume/README.md)** — The port uses the upstream kernel with a [Lume device tree](experimental/lume/lume.dts), [board-specific I/O setup](experimental/lume/io.h) and a [SPI FIFO reset fix](experimental/lume/spi-reset.patch). The 6.18 card runs four cores at 1,008 MHz with 480 MHz DDR3. [933 MHz calibration](bootloader/README.md#automatic-calibration-on-the-618-sd-images) remains experimental after intermittent copy errors under load.
 
 **Try it on microSD.** Start with the [build prerequisites](experimental/lume/README.md#build-and-run), then [build the standalone 6.18 card](experimental/lume/README.md#standalone-microsd) with `--lab`. The lab image provides a root serial shell and runs active network tests by default. Use a trusted bench. Power off and remove the card to return to the installed system.
 
 **What’s been tested.** The PoE jack negotiated gigabit full duplex and passed DHCP, IPv6, switch discovery and Internet checks. After 9 hours 50 minutes on a 6.18 development build, the display was still refreshing, all four cores were online and the Ethernet counters showed zero link drops or packet errors. Both PHYs were detected. The second jack still needs a live cable test on 6.18.
 
-**NAND status.** The installed tester runs Linux 5.10.198. The [6.18 NAND candidate](experimental/lume/README.md#nand-compatibility-and-recovery) passed simulated boot selection only. The [factory boot comparison](#free-bootloader-performance) below measures Linux 5.10 on both paths.
+**NAND status.** The bench Lume has [Linux 6.18.71 in NAND](experimental/lume/README.md#nand-compatibility-and-recovery) with two GPL loader copies. Three card-free PoE cold boots reached the link screen in **2.79–2.80 seconds** and Ethernet carrier in **5.80–5.87 seconds** from the first DDR message. The [factory boot comparison](#free-bootloader-performance) below measures Linux 5.10 on both paths.
 
 ## Using the tester
 
@@ -100,7 +100,9 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 
 ## Free bootloader performance
 
-The [E907 splash](experimental/splash/README.md) draws the EtherGull logo while the ARM cores load Linux. Across three [NAND cold starts](docs/development-image.md#nand-splash) with Linux 5.10, estimated first light was **1.02 seconds** and the complete link screen arrived in **3.54–3.56 seconds**. On the standalone 6.18 development card, the estimated first light was **1.45 seconds** and the complete link screen arrived in **3.44–3.45 seconds** over six PoE cold starts. The timer starts at the first DDR message, after PoE negotiation. These measurements predate automatic DDR calibration. The NAND comparison below predates the splash.
+The [E907 splash](experimental/splash/README.md) draws the EtherGull logo while the ARM cores load Linux. With [25 MHz SD reads, LZ4 and earlier LCD startup](bootloader/README.md#clock-and-storage-trials), three 6.18.71 SD cold boots reached the link screen in **3.08–3.09 seconds** and carrier in **6.08–6.16 seconds**, starting at the first DDR message.
+
+**Earlier benchmarks.** Across three [NAND cold starts](docs/development-image.md#nand-splash) with Linux 5.10, estimated first light was **1.02 seconds** and the complete link screen arrived in **3.54–3.56 seconds**. On the standalone 6.18 development card, the estimated first light was **1.45 seconds** and the complete link screen arrived in **3.44–3.45 seconds** over six PoE cold starts. The timer starts at the first DDR message, after PoE negotiation. These measurements predate automatic DDR calibration. The NAND comparison below predates the splash.
 
 **EtherGull handed off to Linux in 1.14 seconds, down from 3.33 seconds with the factory boot chain.** On the same Luckfox Lume T153, the LCD backlight came on 2.14 seconds earlier and gigabit link arrived 2.09 seconds earlier.
 
@@ -179,35 +181,46 @@ Use [UART0](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/UART/) at **1152
 
 ## Build and test
 
-The production target runs Linux **5.10.198-ethergull** with a Buildroot **2026.11** BusyBox initramfs. The build uses the Luckfox kernel, BSP and board configuration directly with an ARMv7 hard-float musl toolchain. The C application draws to SPI without a desktop or display server.
+The default build uses **upstream Linux 6.18.71, Buildroot 2026.11 and the GPL bootloader**. It builds the ARM userspace, the E907 splash firmware, a standalone microSD image and NAND candidates without the Luckfox SDK, extracted board files, a previous firmware build or a connected board.
 
-The [Linux 6.18.71 development image](experimental/lume/README.md) boots directly from microSD or over FEL. The lab keeps the root serial console. [Optional key-only SSH](experimental/lume/README.md#ssh-from-a-card) provides passwordless sudo for the `gull` account. Both PHYs were detected and the PoE jack passed gigabit link, DHCP, discovery and Internet checks. Production NAND still runs 5.10.
-
-Start with the [Debian host requirements and SDK revisions](docs/development-image.md#rebuild). Supply the three SDK trees under `build/sdk/` before building. The repository excludes the SDK, toolchain, generated images, SSH keys and board backups. The first build downloads pinned sources.
+On Debian 13 x86-64, start from a checkout in a directory without spaces. Install the host tools and run the build as a regular user.
 
 ```sh
-# From the repository root on a prepared host
+sudo apt install build-essential bash bc bison ca-certificates cpio curl file flex git gzip \
+  libelf-dev libssl-dev lz4 m4 patch perl python3 rsync tar unzip wget xz-utils bzip2 \
+  device-tree-compiler dosfstools fdisk mtools gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
 scripts/build-lume.sh
-scripts/test-userspace.sh
-scripts/test-lcd.sh
-sh tests/port-macs.sh
-tests/profiles.sh
-tests/internet.sh
-python3 tests/ram-transfer.py
-(cd out && sha256sum -c SHA256SUMS)
+(cd build && sha256sum -c SHA256SUMS-6.18)
 ```
 
-If using locally unpacked dependencies under `build/deps`, run `source scripts/local-deps.sh` first. Output includes `zImage`, `lume.dtb`, `rootfs.cpio.gz` and `boot.img`.
+The first build downloads pinned source archives and the Bootlin ARMv7 hard-float musl toolchain. The HTTPS client uses the Debian host's enabled Mozilla root certificates. For a complete offline test of the built images, install the additional test tools.
 
-The build also generates `build/EGDEV.BIN` for the free loader’s SD override and `build/ethergull-nand.bin` for its proposed logical boot volume. Both contain the same kernel with route-specific four-core device trees. Neither is a raw NAND image.
+```sh
+sudo apt install qemu-user python3-unicorn openssh-client
+scripts/test-lume.sh
+```
+
+| Output under `build/` | Purpose |
+| --- | --- |
+| `ethergull-splash-sd.img` | Complete 256 MiB standalone card image with the portrait splash |
+| `splash/ddr-card.bin` | GPL bootloader already embedded in the card image |
+| `upstream/images/fast/EGLAB.BIN` | SD kernel bundle, named `EGSPLASH.BIN` on the splash card |
+| `upstream/images/fast/nand-candidate.bin` | Logical EG01 boot volume payload for compatible NAND installations |
+| `upstream-nand/ddr-selector.bin` | Experimental GPL NAND loader for EG01 bundles |
+
+**Do not write either NAND file as a raw flash image.** The new selector accepts EtherGull EG01 bundles and omits Android boot image compatibility. See the [6.18 notes](experimental/lume/README.md) and [release checklist](docs/release-checklist.md). The image includes a root serial shell. [SSH access](experimental/lume/README.md#ssh-from-a-card) requires a public key on the card.
+
+### Optional factory bootloader evaluation
+
+The separate [legacy Linux 5.10.198 build](docs/development-image.md#rebuild) still needs the Luckfox sources. Only use `scripts/build-legacy.sh` for that workflow. It produces the original `out/boot.img` Android payload, `build/EGDEV.BIN` and related 5.10 artifacts. Keep factory backups before any NAND work.
 
 **Do not flash `out/boot.img` as a full NAND image.** It is an Android v2 boot payload for the existing bootloader. It lacks partition data and early boot stages. Start with [RAM staging](docs/development-image.md#ram-staging). The [NAND bench record](docs/development-image.md#nand-installation) describes the original installation and recovery backup. Restoration remains untested.
 
 ### Standalone microSD
 
-For the 6.18 development card with early LCD startup, follow the [splash build instructions](experimental/splash/README.md#standalone-sd). Run `scripts/build-lab-kernel.sh` followed by `scripts/build-standalone-sd.sh --splash`. This produces `build/ethergull-splash-sd.img`. The loader reads `EGSPLASH.BIN` from the FAT root.
+For the 6.18 development card with early LCD startup, follow the [splash build instructions](experimental/splash/README.md#standalone-sd). Run `scripts/build-lume.sh`. This produces `build/ethergull-splash-sd.img`. The loader reads `EGSPLASH.BIN` from the FAT root.
 
-For the original 5.10 card, build Linux first and use util-linux, dosfstools and mtools to create a standalone card image locally.
+For the original 5.10 card, run `scripts/build-legacy.sh` first and use util-linux, dosfstools and mtools to create a standalone card image locally.
 
 ```sh
 scripts/build-standalone-sd.sh --fast
@@ -220,9 +233,10 @@ For subsequent updates, preserve `ethergull.ini` and use the file that matches y
 
 | Boot path | Files to copy to the FAT32 root |
 | --- | --- |
+| Linux 6.18 splash card (default build) | Copy `build/upstream/images/fast/EGLAB.BIN` as `EGSPLASH.BIN` |
 | Linux 6.18 lab card (`--lab`) | Copy `build/upstream/images/fast/EGLAB.BIN` as `EGLAB.BIN` |
 | Fast standalone card (`--fast`) | Copy `build/fast-sd.bin` as `EGDEV.BIN` |
-| Free NAND loader with a development card | Copy `build/EGDEV.BIN` onto a card without its own loader |
+| Free NAND loader with a data-only card | For 6.18, copy `build/upstream/images/fast/EGLAB.BIN` as `EGDEV.BIN`. For the legacy build use `build/EGDEV.BIN`. |
 | Original standalone card (omit `--fast`) | Copy `zImage` and `linux.dtb` together from `build/sd/` |
 
 Refresh the checksums after updating files. A damaged standalone card can stop boot before NAND selection. Power off and remove it to return to the installed system.
@@ -231,7 +245,7 @@ For unattended bench development, [build a persistent FEL card](bootloader/READM
 
 ### Serial test with factory U-Boot
 
-After building, run `scripts/stage-sd.sh` to assemble the files in `build/sd/`. Copy them to the root of the first FAT32 partition. The generated `ethergull.ini` selects **Active**. Preserve your existing profile when updating the other files. The script uses `mkimage` from PATH or the unpacked SDK.
+After the legacy build, run `scripts/stage-sd.sh` to assemble the files in `build/sd/`. Copy them to the root of the first FAT32 partition. The generated `ethergull.ini` selects **Active**. Preserve your existing profile when updating the other files. Install `u-boot-tools` for `mkimage`.
 
 The bench NAND U-Boot reports `No MMC device available`. Its built-in FAT commands cannot reach `boot.scr`. The tested workaround uses a temporary read-only SDHC reader. Stop NAND U-Boot at its serial prompt and close the terminal before running these commands.
 

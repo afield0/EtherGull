@@ -45,7 +45,12 @@ void workload(void)
 int fast_select(void)
 {
     word original=control();
-    if ((original&0x30000005) || REG(0x02002340)!=0xb8002a00 ||
+#ifdef CPU_TRIAL_1200
+    const word expected_pll=0xb8003200;
+#else
+    const word expected_pll=0xb8002a00;
+#endif
+    if ((original&0x30000005) || REG(0x02002340)!=expected_pll ||
         REG(0x08140018)!=0x03000000 || REG(0x08140020)!=13 ||
         REG(0x02002f04) || REG(0x02002f00)) return 0;
     word start=ticks();

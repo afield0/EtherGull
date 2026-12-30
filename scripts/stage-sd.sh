@@ -15,9 +15,9 @@ python3 -B bootloader/linux_handoff.py --source fel-sd
 cp build/bootloader/felsd.dtb "$dir/"
 cp out/{zImage,lume.dtb} build/bootloader/linux.dtb "$dir/"
 sed 's/^mode=silent$/mode=active/' firmware/ethergull.ini > "$dir/ethergull.ini"
-# Standalone images need neither U-Boot scripts nor the SDK mkimage utility.
+# Standalone images need neither U-Boot scripts nor mkimage.
 if [[ ${1:-} == --direct ]]; then exit 0; fi
-mkimage=$(command -v mkimage || echo "$PWD/build/sdk/prebuilt/hostbuilt/linux-x86/bin/mkimage")
+command -v mkimage >/dev/null || { echo 'Install u-boot-tools for mkimage' >&2; exit 1; }
 cd "$dir"
 # Bound each load and reject short reads before attempting a boot.
 dt=$(stat -c %s lume.dtb)
@@ -31,5 +31,5 @@ if fatload mmc 0:1 43000000 lume.dtb $(printf %x "$((dt+1))") && itest.l 0x\${fi
 fi
 echo EtherGull SD boot failed
 END
-"$mkimage" -A arm -O linux -T script -C none -n 'EtherGull SD' -d boot.cmd boot.scr
+mkimage -A arm -O linux -T script -C none -n 'EtherGull SD' -d boot.cmd boot.scr
 sha256sum zImage lume.dtb linux.dtb felsd.dtb boot.cmd boot.scr > SHA256SUMS

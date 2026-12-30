@@ -10,9 +10,9 @@ entry, pll, source, div = 0x44030000, 0x02002340, 0x08140018, 0x08140020
 code = Path(sys.argv[1]).read_bytes()
 
 
-def run(mhz, failures=0, divider=13, pin=0, initial=20):
+def run(mhz, failures=0, divider=13, pin=0, initial=20, speed=0x26):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-    for addr in (0x44000000, 0x02002000, 0x08140000, 0x03604000):
+    for addr in (0x44000000, 0x02002000, 0x08140000, 0x03604000, 0x03006000):
         cpu.mem_map(addr, 4096)
     cpu.mem_map(entry, 16384)
     cpu.mem_write(entry, code)
@@ -23,6 +23,7 @@ def run(mhz, failures=0, divider=13, pin=0, initial=20):
     def get(addr):
         return int.from_bytes(cpu.mem_read(addr, 4), 'little')
 
+    put(0x03006220,speed<<16)
     old = 0xb8000000 | initial << 8
     put(0x44000bfc, 0x45470500)
     put(entry+0x3bf8, mhz)
@@ -54,7 +55,7 @@ def run(mhz, failures=0, divider=13, pin=0, initial=20):
     cpu.emu_start(entry, entry+16384, count=600000)
     assert cpu.reg_read(UC_ARM_REG_PC) == entry+16384
     status = get(entry+0x3bfc)-0x45470d00
-    if divider != 13 or pin not in (0, 15) or mhz not in (480, 720, 1008):
+    if divider != 13 or pin not in (0, 15) or mhz not in (480, 720, 1008, 1200) or (mhz==1200 and speed!=0x26):
         assert status == 1 and not updates and get(pll) == old
     elif failures == 2:
         assert status == 3 and get(source) == 0
@@ -68,6 +69,9 @@ def run(mhz, failures=0, divider=13, pin=0, initial=20):
 
 for freq in (480, 720, 1008, 1200):
     run(freq)
+run(1200, speed=0x22)
+run(1200, failures=1, initial=42)
+run(1224)
 run(480, initial=42)
 run(1008, divider=0)
 run(1008, pin=5)

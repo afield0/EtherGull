@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$PWD/build/br/host/bin:$PATH"
 pins="$PWD/build/buildroot-2026.11/package"
-target="$PWD/build/modules/usr"
+target="$PWD/build/internet/overlay/usr"
 mkdir -p build/internet "$target/bin" "$target/share/ethergull"
 cd build/internet
 fetch() {

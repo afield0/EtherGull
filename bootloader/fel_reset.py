@@ -21,6 +21,10 @@ def binary(out, sd=False):
     code = (out/('fel-reset-sd.bin' if sd else 'fel-reset.bin')).read_bytes()
     check(image.pack(raw)==(out/(stem+'.bin')).read_bytes(), 'stale sealed image')
     body = raw[image.ENTRY:]
+    if out.name=='calibrated-nand' and not sd:
+        from pack_trial import compress
+        body=compress(body)
+        check(len(code)<=4*SIZE-256, 'compressed FEL stack overlap')
     check(0<len(code)<=4*SIZE and len(code)%4==0 and
           code.endswith(body+bytes(-len(body)%4)), 'unexpected reset payload')
     return code
@@ -51,25 +55,37 @@ def main():
     cli.add_argument('--sudo', action='store_true', help='run only sunxi-fel via sudo -n')
     cli.add_argument('--log', type=Path, required=True)
     cli.add_argument('--sd', action='store_true', help='run the SD-only DDR selector')
+    cli.add_argument('--calibrated', choices=('legacy','lab'), help='compressed NAND rehearsal')
+    cli.add_argument('--upstream-nand', action='store_true', help='rehearse the 6.18 EG01-only loader')
+    cli.add_argument('--nand-lab', action='store_true', help='rehearse the 6.18 NAND splash selector')
     cli.add_argument('--nand-splash', action='store_true', help='rehearse the NAND splash selector in SRAM')
     cli.add_argument('--splash', choices=['frame','fallback'], help='test E907 lab SD handoff')
     args = cli.parse_args()
+    check(sum(map(bool,(args.upstream_nand,args.nand_lab,args.nand_splash,args.calibrated,args.sd or args.splash)))<=1,
+          'choose only one boot route')
     if args.splash:
         args.sd=True
     check(re.fullmatch(r'[0-9]{1,3}:[0-9]{1,3}',args.device), 'expected USB bus:device')
     prefix = (['sudo','-n'] if args.sudo else []) + [args.tool,'-d',args.device]
     def command(*words):
         return subprocess.check_output(prefix+list(words), timeout=10)
-    cap = Capture('fast-sd' if args.sd else 'nand')
-    folder = OUT
-    if args.nand_splash:
-        check(not args.sd, 'choose only one boot route')
-        folder = OUT.parent/'splash-nand'
-        cap.markers['rv'] = b'E907 started'
-    if args.splash:
+    lab = args.splash or args.upstream_nand or args.nand_lab or args.calibrated=='lab'
+    route = 'fast-sd' if args.sd else 'nand'
+    if lab:
         from lab_cycle import capture
+        cap = capture(route)
+    else:
+        cap = Capture(route)
+    folder = OUT
+    if args.calibrated:
+        folder = OUT.parent/'calibrated-nand'
+    elif args.upstream_nand:
+        folder = OUT.parent/'upstream-nand'
+    elif args.nand_splash or args.nand_lab:
+        folder = OUT.parent/'splash-nand'
+    elif args.splash:
         folder = OUT.parent/'splash'
-        cap = capture()
+    if folder != OUT:
         cap.markers['rv'] = b'E907 started'
     with serial.Serial(args.console,115200,timeout=.1,exclusive=True) as port, args.log.open('xb') as log:
         stage(command,binary(folder,args.sd))
@@ -93,12 +109,11 @@ def main():
         print('No login within 25 s of launch', file=sys.stderr)
         sys.exit(75)
     result = report(cap)
-    if args.splash:
+    if lab:
         import lab_boot
         lab_boot.verify(bytes(cap.data))
-        result.update(splash_result(cap,args.splash))
-    if args.nand_splash:
-        expected = 'frame' if b'E907 frame cycles ' in cap.data else 'fallback'
+    if folder != OUT:
+        expected = args.splash or ('frame' if b'E907 frame cycles ' in cap.data else 'fallback')
         result.update(splash_result(cap,expected))
     print(json.dumps(result))
 
@@ -136,7 +151,8 @@ def report(cap):
     read = phases[media+'_read']
     start = phases['sd_mounted' if sd else 'nand_mapped']
     check(read is not None and read<=timings['handoff'], 'incomplete DDR or media timing')
-    profile = {}
+    profile = dict(ddr_mhz=480 if b'DDR3 keep 480 MHz' in cap.data else 933,
+                   ddr_retry=b'DDR retry 480 MHz' in cap.data)
     if b'DDR factory record' in cap.data or b'DDR auto calibration' in cap.data:
         fallback = b'DDR fallback 480 MHz' in cap.data
         check(fallback != (b'DDR validated 933 MHz' in cap.data), 'ambiguous DDR outcome')

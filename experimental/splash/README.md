@@ -1,14 +1,13 @@
 # E907 portrait splash experiment
 
-The T153 starts a small RV32 program after DDR3 training while the Cortex-A7 loads the kernel. There are two matched builds, standalone [Linux 6.18 SD](../lume/README.md) and the 5.10 NAND appliance. The standard non-splash SD build and persistent FEL card remain available.
+The T153 starts a small RV32 program after DDR3 training while the Cortex-A7 loads the kernel. There are two matched builds, standalone [Linux 6.18 SD](../lume/README.md) and the NAND appliance. The [6.18 NAND upgrade](../lume/README.md#nand-compatibility-and-recovery) retains the same display wiring and 6 MHz splash as 5.10. The standard non-splash SD build and persistent FEL card remain available.
 
 ## Standalone SD
 
 Use the ARM lab build dependencies, a native C compiler and a RISC-V bare-metal toolchain supporting RV32IMC and Zicsr. Debian packages are `gcc-riscv64-unknown-elf` and `binutils-riscv64-unknown-elf`. The tests need Python Unicorn.
 
 ```sh
-scripts/build-lab-kernel.sh
-scripts/build-standalone-sd.sh --splash
+scripts/build-lume.sh
 make -C bootloader test-splash-sd
 sha256sum -c build/ethergull-splash-sd.img.sha256
 ```
@@ -21,7 +20,7 @@ Six consecutive native PoE starts reached the estimated splash backlight at 1.44
 
 1. The ARM checks that the E907 and SPI1 clock and reset registers are idle, copies the linked firmware into DDR and verifies it. The scratch area at `0x42000000..0x4200ffff` is between the media buffer and the DTB. The ARM accesses the mailbox only outside its cached SD workload.
 2. The E907 runs from PERI0 at a nominal 600 MHz. It resets the panel, decodes the run-length image and writes 240 × 320 RGB565 pixels through SPI1 at a nominal 2 MHz for SD or 6 MHz for NAND. It raises PD16 only after display-on, records its cycle count, publishes completion and parks. No extra firmware is needed after boot.
-3. Payload selection is the deadline. The ARM never waits for frame completion. It asserts E907 reset, verifies reset readback and gates the E907 and SPI1 clocks before freeing the memory to Linux. If reset cannot be confirmed it stops to avoid two processors owning Linux RAM. If the frame is missing or incomplete, Linux uses its normal panel reset sequence.
+3. The fast SD route allows up to 500 ms for frame completion after selection. NAND checks the frame immediately. It asserts E907 reset, verifies reset readback and gates the E907 and SPI1 clocks before freeing the memory to Linux. If reset cannot be confirmed it stops to avoid two processors owning Linux RAM. If the frame is missing or incomplete, Linux uses its normal panel reset sequence.
 4. Only a completed frame, a high backlight pin and a verified payload with the matching device tree allow the ARM to change `ethergull_splash=0` to `1` in the RAM copy of the DTB. The matching app then requests the GPIO lines high and overwrites the splash with its first link frame at 1 MHz, without blanking or resetting the panel. The existing Linux backlight marker now measures completion of that link frame when the splash was inherited.
 
 A faster SD card can finish before the E907. In that case expect the normal Linux display startup. The panel has no readback wire on this bench. Firmware can check controller completion and GPIO state, while orientation, colors and flicker require a visual check.

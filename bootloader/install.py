@@ -128,7 +128,7 @@ def main():
     parser.add_argument('--dma', action='store_true')
     parser.add_argument('--tuned', action='store_true', help='use bench Lume 100 MHz sample tap')
     parser.add_argument('--cache', action='store_true')
-    parser.add_argument('--mhz', type=int, choices=[480,720,1008])
+    parser.add_argument('--mhz', type=int, choices=[480,720,1008,1200])
     parser.add_argument('--maintenance', action='store_true', help='FEL only: enable writes to the bench sys partition')
     parser.add_argument('--stage-card', action='store_true', help='include the lab card files in RAM only')
     args = parser.parse_args()

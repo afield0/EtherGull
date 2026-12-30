@@ -2,7 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if [[ -f build/env ]]; then source build/env; fi
+command -v lz4 >/dev/null || { echo 'Install lz4 to build the 6.18 kernel' >&2; exit 1; }
+target=$PWD/build/br/target
+https=$PWD/build/internet/overlay/usr
+if [[ ! -x build/br/host/bin/arm-linux-gcc || ! -x $target/bin/busybox || ! -x $https/bin/eg-curl || ! -s $https/share/ethergull/ca.pem ]]; then
+    scripts/build-userspace.sh
+fi
+if [[ -x build/br/host/bin/m4 ]]; then export M4="$PWD/build/br/host/bin/m4"; fi
 lab=$PWD/build/upstream
 src=$lab/linux-6.18.71
 obj=$lab/obj
@@ -11,7 +17,10 @@ mkdir -p "$obj" "$lab/images"
 if [[ ! -d $src ]]; then
     (
         cd "$lab"
-        curl -fSL --retry 2 https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.71.tar.xz -o linux-6.18.71.tar.xz
+        if [[ ! -f linux-6.18.71.tar.xz ]]; then
+            curl -fSL --retry 2 https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.71.tar.xz -o linux-6.18.71.tar.xz.part
+            mv linux-6.18.71.tar.xz.part linux-6.18.71.tar.xz
+        fi
         echo 'd11c81147c62c5e79497a5b21c53e157cc76ffca768b677f52d8433664896536  linux-6.18.71.tar.xz' | sha256sum -c -
         tar xf linux-6.18.71.tar.xz
     )
@@ -26,7 +35,6 @@ if [[ $(sha256sum "$spi" | cut -d' ' -f1) == 02cf79c63fdd0106b56889d4ee1cd645bfe
 fi
 echo "706c1d7a2e1fc0525135b561b6e4e22e60b7c1145c8d2ec171ce658207a065c1  $spi" | sha256sum -c -
 export ARCH=arm CROSS_COMPILE="$PWD/build/br/host/opt/ext-toolchain/bin/arm-linux-"
-target=$PWD/build/br/target
 [[ -x build/dev/dropbearmulti ]] || scripts/build-dev-ssh.sh
 [[ -x build/dev/sudo ]] || scripts/build-lume-sudo.sh
 "$PWD/build/br/host/bin/arm-linux-gcc" -Wall -Wextra -Werror -Os -s "$spec/ubi.c" -o "$lab/eg-ubi"
@@ -78,10 +86,10 @@ dir /usr/share 755 0 0
 dir /usr/share/udhcpc 755 0 0
 dir /usr/share/udhcpc/default.script.d 755 0 0
 dir /usr/share/ethergull 755 0 0
-file /usr/share/ethergull/ca.pem $target/usr/share/ethergull/ca.pem 644 0 0
+file /usr/share/ethergull/ca.pem $https/share/ethergull/ca.pem 644 0 0
 file /usr/share/udhcpc/default.script $target/usr/share/udhcpc/default.script 755 0 0
 file /usr/share/udhcpc/default.script.d/eg-lease $PWD/firmware/overlay/usr/share/udhcpc/default.script.d/eg-lease 755 0 0
-file /bin/eg-curl $target/usr/bin/eg-curl 755 0 0
+file /bin/eg-curl $https/bin/eg-curl 755 0 0
 file /sbin/ip $target/sbin/ip 755 0 0
 file /sbin/ethtool $target/usr/sbin/ethtool 755 0 0
 slink /sbin/ifconfig /bin/busybox 777 0 0

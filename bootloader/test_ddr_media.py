@@ -7,7 +7,9 @@ from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
 from unicorn.arm_const import (UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP,
                                UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)
 
-out, nm, pins = map(Path, sys.argv[1:4])
+out, nm = map(Path, sys.argv[1:3])
+upstream = sys.argv[3] == 'upstream'
+pins = out.parent/'upstream/images/fast' if upstream else Path(sys.argv[3])
 symbols = {name:int(addr,16) for addr,kind,name in
            (line.split() for line in subprocess.check_output(
                [nm,'--defined-only',out/'ddr-media.elf'],text=True).splitlines())
@@ -16,8 +18,13 @@ entry = symbols['fel_entry']
 code = (out/'ddr-media.bin').read_bytes()
 rom = (out/'ddr-selector.bin').read_bytes()
 assert rom.count(code)==1
-card = (out.parent/'EGDEV.BIN').read_bytes()
-nand = (pins/'boot.img').read_bytes()
+if upstream:
+    assert 'android_unpack' not in symbols and 'android_length' not in symbols
+    card = (pins/'EGLAB.BIN').read_bytes()
+    nand = (pins/'nand-candidate.bin').read_bytes()
+else:
+    card = (out.parent/'EGDEV.BIN').read_bytes()
+    nand = (pins/'boot.img').read_bytes()
 
 
 def damaged(data):
@@ -54,11 +61,13 @@ def run(sd, flash, expected, lab=None):
     assert cpu.reg_read(UC_ARM_REG_R0)==expected
     assert calls==(['sd_override'] if expected==1 else ['sd_override','nand_bundle'])
     if expected:
-        dt = (out/'dev.dtb' if expected==1 else pins/'nand.dtb').read_bytes()
-        z = (out.parent.parent/'out/zImage' if expected==1 else pins/'zImage').read_bytes()
-        if lab:
-            dt = (lab/'nand.dtb').read_bytes()
-            z = (lab/'zImage').read_bytes()
+        if expected==1 and not upstream:
+            dt = (out/'dev.dtb').read_bytes()
+            z = (out.parent.parent/'out/zImage').read_bytes()
+        else:
+            folder = lab or pins
+            dt = (folder/('sd.dtb' if expected==1 else 'nand.dtb')).read_bytes()
+            z = (folder/'zImage').read_bytes()
         assert cpu.mem_read(tree,len(dt))==dt and cpu.mem_read(kernel,len(z))==z
     else:
         assert not any(cpu.mem_read(tree,40)) and not any(cpu.mem_read(kernel,48))
@@ -68,6 +77,10 @@ run(card,nand,1)
 run(b'',nand,2)
 run(damaged(card),nand,2)
 run(b'',damaged(nand),0)
+if upstream:
+    run(b'',card,0)
+    run(nand,nand,2)
+    run(b'',b'ANDROID!'+bytes(2040),0)
 print('Embedded ARM selector verified SD override, NAND fallback and corrupt media refusal')
 
 if sys.argv[4:] == ['lab']:

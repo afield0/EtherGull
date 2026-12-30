@@ -4,6 +4,13 @@ export PATH=/sbin:/bin:/usr/bin
 /bin/busybox mount -t devtmpfs devtmpfs /dev
 /bin/busybox mount -t proc proc /proc
 /bin/busybox mount -t sysfs sysfs /sys
+# Start the first frame before BusyBox symlinks and network setup.
+if [ -e /sys/bus/spi/devices/spi1.0/driver_override ]; then
+    echo spidev > /sys/bus/spi/devices/spi1.0/driver_override
+    echo spi1.0 > /sys/bus/spi/drivers/spidev/bind || echo "SPI bind failed"
+    /bin/eg-lcd link >/run/ethergull.log 2>&1 &
+    lcd=$!
+fi
 /bin/busybox --install -s /bin
 mkdir -p /dev/pts
 mount -t devpts -o gid=5,mode=620 devpts /dev/pts
@@ -36,12 +43,6 @@ done
     touch /run/ports-ready
     exec eg-network
 ) >/run/ethernet.log 2>&1 &
-if [ -e /sys/bus/spi/devices/spi1.0/driver_override ]; then
-    echo spidev > /sys/bus/spi/devices/spi1.0/driver_override
-    echo spi1.0 > /sys/bus/spi/drivers/spidev/bind || echo "SPI bind failed"
-    eg-lcd link >/run/ethergull.log 2>&1 &
-    lcd=$!
-fi
 # Let the shell and passive host capture work even when a device fails.
 # No cable or DHCP lease is required to pass the hardware check.
 (

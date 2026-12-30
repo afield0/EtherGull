@@ -14,7 +14,7 @@ cpu.mem_map(0x40000,0x10000)
 cpu.mem_map(0x02003000,4096)
 cpu.mem_write(0x02003304,b'\xff'*4)
 cpu.mem_write(BASE,code)
-cpu.emu_start(BASE,0x40b00,count=20000)
+cpu.emu_start(BASE,0x40b00,count=400000)
 assert cpu.reg_read(UC_ARM_REG_PC)==0x40b00
 assert cpu.mem_read(0x02003304,4)==b'\xff\xff\xff\xfe'
 body = (out/('ddr-card.raw' if sd else 'ddr-selector.raw')).read_bytes()[0xb00:]
@@ -81,6 +81,7 @@ cap.feed(b'DDR selector ready\r\nChecking SD\r\nSD mounted\r\n',1.2)
 cap.feed(b'SD one-bit retry\r\nSD payload read\r\n',2)
 cap.feed(b'Selected SD\r\nFast SD / SD\r\n'+LINUX+b'ethergull login:',2.3)
 result = report(cap)
+assert result['ddr_mhz']==480 and not result['ddr_retry']
 assert result['sd_retry'] and result['payload_read_s']==0.8
 
 for source, outcome, expected in [

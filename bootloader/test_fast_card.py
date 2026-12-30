@@ -47,11 +47,16 @@ def run(card, damage):
         cpu.mem_map(0x440b0000,0x4000)
         cpu.mem_write(0x440b0000,media)
 
+    transfers = []
+
     def device(cpu, addr, size, name):
         value = 0
         if name == 'sectors':
             sector, dest, count = [cpu.reg_read(r) for r in
                                    (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)]
+            assert 1 <= count <= 128
+            if tmp <= dest < tmp+0xb00000:
+                transfers.append(count)
             card.seek(sector*512)
             data = card.read(count*512)
             assert len(data) == count*512
@@ -71,6 +76,8 @@ def run(card, damage):
     cpu.emu_start(symbols['select_kernel'], 0x40000, timeout=60000000)
     assert cpu.reg_read(UC_ARM_REG_PC) == 0x40000
     assert cpu.reg_read(UC_ARM_REG_R0) == int(not damage)
+    if lab:
+        assert 128 in transfers, "missing contiguous 64 KiB SD read"
     if damage:
         assert not any(cpu.mem_read(tree, 40)) and not any(cpu.mem_read(kernel,48))
         return

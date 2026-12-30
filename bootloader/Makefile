@@ -340,14 +340,24 @@ boot0-update: | $(OUT)
 # Experimental SRAM -> DDR boot image. Use an explicit set of pins to keep
 # the running NAND kernel eligible for four-core boot across OS rebuilds.
 .PHONY: ddr-selector test-ddr-selector
+# The public loader accepts EG01 only. Legacy Android pins must be explicit.
+ifeq ($(EG01_ONLY),1)
+SELECT_FLAGS = $(filter-out -DPINNED_ANDROID,$(FAST_FLAGS))
+SELECT_MEDIA = $(filter-out compat.c,$(FAST_MEDIA))
+else
+SELECT_FLAGS = -I"$(PINS)" $(FAST_FLAGS)
+SELECT_MEDIA = $(FAST_MEDIA)
+endif
 ddr-selector: | $(OUT)
+ifneq ($(EG01_ONLY),1)
 	test -s "$(PINS)/compat_data.h"
-	$(CC) -I"$(PINS)" $(FAST_FLAGS) -DDDR_SELECTOR \
+endif
+	$(CC) $(SELECT_FLAGS) -DDDR_SELECTOR \
 	    -Wl,--defsym,fast_select_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
-	    fel.S rehearse_selection.c uart.c $(FAST_MEDIA) -o $(OUT)/ddr-media.elf
+	    fel.S rehearse_selection.c uart.c $(SELECT_MEDIA) -o $(OUT)/ddr-media.elf
 	$(OBJCOPY) -O binary $(OUT)/ddr-media.elf $(OUT)/ddr-media.bin
-	$(CC) $(FAST_FLAGS) $(NAND_EXTRA) -Wa,-I$(OUT) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c \
-	    linux-entry.S uart.c ddr_selector.c ddr_selector.S $(SPLASH_SRC) -o $(OUT)/ddr-selector.elf
+	$(CC) $(SELECT_FLAGS) $(NAND_EXTRA) -Wa,-I$(OUT) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c \
+	    linux-entry.S uart.c ddr_selector.c ddr_selector.S $(if $(findstring -DDDR_CAL,$(NAND_EXTRA)),nand.c) $(SPLASH_SRC) -o $(OUT)/ddr-selector.elf
 	$(OBJCOPY) -O binary $(OUT)/ddr-selector.elf $(OUT)/ddr-selector.raw
 	$(PYTHON) -B image.py pack $(OUT)/ddr-selector.raw $(OUT)/ddr-selector.bin
 
@@ -369,8 +379,11 @@ fel-card: | $(OUT)
 	$(PYTHON) -B image.py pack $(OUT)/fel-card.raw $(OUT)/fel-card.bin
 
 .PHONY: lab-card
+# Extended mixed-copy testing still finds intermittent faults at 933 MHz.
+# Keep calibration available for FEL experiments without enabling it by default.
+LAB_DDR ?= -DDDR_SAFE
 lab-card:
-	$(MAKE) sd-trial OUT=../build/upstream/loader CARD_EXTRA="-DLAB_CARD -DDDR_CAL"
+	$(MAKE) sd-trial OUT=../build/upstream/loader CARD_EXTRA="-DLAB_CARD $(LAB_DDR)"
 
 CARD_FLAGS := $(DIRECT_FLAGS) $(CARD_EXTRA) -DFAST_BOOT -DNAND_BOOT -DSD_ONLY -DDDR_SELECTOR
 sd-trial: | $(OUT)
@@ -405,7 +418,7 @@ RV_PREFIX ?= riscv64-unknown-elf-
 SPLASH := ../experimental/splash
 SOUT := ../build/splash
 splash-trial: splash-firmware
-	$(MAKE) sd-trial OUT=$(SOUT) CARD_EXTRA="-DLAB_CARD -DDDR_CAL -DE907_SPLASH $(SPLASH_TEST)" \
+	$(MAKE) sd-trial OUT=$(SOUT) CARD_EXTRA="-DLAB_CARD $(LAB_DDR) -DE907_SPLASH $(SPLASH_TEST)" \
 	    SPLASH_SRC="$(SPLASH)/arm.c $(SPLASH)/embed.S -I."
 
 .PHONY: splash-firmware splash-nand
@@ -418,12 +431,35 @@ splash-firmware:
 	    $(SPLASH)/start.S $(SPLASH)/rv.c -o $(SOUT)/rv.elf
 	$(RV_PREFIX)objcopy -O binary $(SOUT)/rv.elf $(SOUT)/rv.bin
 
+.PHONY: upstream-nand test-upstream-nand
+upstream-nand:
+	$(MAKE) splash-nand NAND_OUT=../build/upstream-nand EG01_ONLY=1
+
+test-upstream-nand:
+	$(PYTHON) -B test_fel_reset.py ../build/upstream-nand
+	$(PYTHON) -B test_splash.py ../build/upstream-nand $(NM) nand-lab
+	$(PYTHON) -B test_ddr_media.py ../build/upstream-nand $(NM) upstream
+
+NAND_OUT ?= ../build/splash-nand
 splash-nand:
-	$(MAKE) splash-firmware SOUT=../build/splash-nand ART_FLAGS=-DCOMPACT
-	$(MAKE) ddr-selector OUT=../build/splash-nand NAND_EXTRA="-DE907_SPLASH -DDDR_SAFE -mthumb" \
+	$(MAKE) splash-firmware SOUT=$(NAND_OUT) ART_FLAGS=-DCOMPACT
+	$(MAKE) ddr-selector OUT=$(NAND_OUT) NAND_EXTRA="-DE907_SPLASH -DDDR_SAFE -mthumb" \
 	    SPLASH_SRC="$(SPLASH)/arm.c $(SPLASH)/embed.S -I."
-	$(CC) $(ARCH) -Wa,-I../build/splash-nand -c fel_reset.S -o ../build/splash-nand/fel-reset.o
-	$(OBJCOPY) -j .text -O binary ../build/splash-nand/fel-reset.o ../build/splash-nand/fel-reset.bin
+	$(CC) $(ARCH) -Wa,-I$(NAND_OUT) -c fel_reset.S -o $(NAND_OUT)/fel-reset.o
+	$(OBJCOPY) -j .text -O binary $(NAND_OUT)/fel-reset.o $(NAND_OUT)/fel-reset.bin
+
+.PHONY: calibrated-nand
+calibrated-nand:
+	$(MAKE) splash-firmware SOUT=../build/calibrated-nand ART_FLAGS=-DCOMPACT
+	$(MAKE) ddr-selector OUT=../build/calibrated-nand NAND_EXTRA="-DE907_SPLASH -DDDR_CAL -mthumb" \
+	    SPLASH_SRC="$(SPLASH)/arm.c $(SPLASH)/embed.S -I."
+
+	$(PYTHON) -B pack_trial.py ../build/calibrated-nand
+	$(CC) $(CFLAGS) -DFEL_LZ4 -include ../build/calibrated-nand/size.h -Wa,-I../build/calibrated-nand \
+	    -nostdlib -static -Wl,--build-id=none,-Ttext=0x48000,-e,fel_reset \
+	    fel_reset.S fel_lz4.c -o ../build/calibrated-nand/reset.elf
+	$(OBJCOPY) -O binary ../build/calibrated-nand/reset.elf ../build/calibrated-nand/fel-reset.bin
+	test $$(wc -c <../build/calibrated-nand/fel-reset.bin) -le 16128
 
 .PHONY: test-splash
 test-splash:

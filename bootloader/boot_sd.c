@@ -57,6 +57,18 @@ void boot_sd(void)
     int source=fast_select();
 #ifdef E907_SPLASH
 #ifdef SD_ONLY
+#ifdef LAB_CARD
+    // A fast SD read can beat the 2 MHz splash. Bound the extra wait
+    // with the 24 MHz physical timer and keep reset ownership on ARM.
+    if (active && source==SD_DEV) {
+        u32 start, now, hi;
+        __asm__ volatile("mrrc p15,0,%0,%1,c14":"=r"(start),"=r"(hi));
+        do {
+            if (*(volatile u32 *)0x42008000==0x45474f4b) break;
+            __asm__ volatile("mrrc p15,0,%0,%1,c14":"=r"(now),"=r"(hi));
+        } while (now-start<12000000);
+    }
+#endif
     if (active) splash_stop(source==SD_DEV);
 #else
     if (active) splash_stop(source==INSTALLED);

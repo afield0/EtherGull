@@ -31,10 +31,11 @@ frame=pixels(out,nand)
 assert len(frame)==240*320
 if nand:
     assert frame==pixels(out.parent/'splash',False)
-dt = (out/'nand.dtb' if nand else out.parent/'upstream/images/fast/sd.dtb').read_bytes()
 if lab_nand:
     lab = out.parent/'upstream/images/fast'
     dt = (lab/'nand.dtb').read_bytes()
+else:
+    dt = (out/'nand.dtb' if nand else out.parent/'upstream/images/fast/sd.dtb').read_bytes()
 assert dt.count(b' ethergull_splash=0 ')==1
 rv = (out/'rv.bin').read_bytes()
 for case in ('ok','busy','stalled','partial','backlight-off','invalid-sd','old-tree'):

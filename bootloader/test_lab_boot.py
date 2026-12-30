@@ -54,7 +54,8 @@ for fast in (False, True):
         except ValueError:
             continue
         raise AssertionError('accepted wrong clock settings')
-cap = capture()
-cap.feed(b'DDR3 start\nFast SD / SD\n',1)
-cap.feed(good,2)
-assert cap.result()['login']==1
+for route, source in [('fast-sd', b'Fast SD / SD'), ('nand', b'NAND / NAND')]:
+    cap = capture(route)
+    cap.feed(b'DDR3 start\n'+source+b'\n',1)
+    cap.feed(good,2)
+    assert cap.result()['login']==1 and cap.result()['source']==0

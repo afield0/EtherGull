@@ -41,6 +41,10 @@ static int set_factor(u32 target)
 
 static int valid(u32 n)
 {
+#if !defined(FAST_BOOT) || defined(CPU_TRIAL_1200)
+    // This Lume's SID speed code 0x26 maps to vf0602. No PWM writes.
+    if (n==50) return REG(0x03006220)>>16==0x26;
+#endif
     return n==20 || n==30 || n==42;
 }
 
@@ -88,6 +92,10 @@ int cpu_fast(void)
         if (stage_status!=STATUS) return 0;
     }
     configure(1008);
+#ifdef CPU_TRIAL_1200
+    if (stage_status!=STATUS) return 0;
+    configure(1200);
+#endif
     return stage_status==STATUS;
 }
 #else

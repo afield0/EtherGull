@@ -81,9 +81,19 @@ static __attribute__((noinline)) int init(void)
     u32 rca = SD(0x20) & 0xffff0000;
     if (!rca || !command(7|R1,rca)) return 8;
     if (!cleared(&SD(0x3c),1<<9) || !clock_update(0)) return 9;
+#if defined(LAB_CARD) && !defined(SD_BASELINE)
+    // Default-speed SDHC allows 25 MHz. PERI0 400 MHz / 8 / 2.
+    // Keep the one-bit retry on the original 24 MHz oscillator / 2.
+    REG(0x02002d00) = wide ? START | (1u<<24) | 7 : START;
+#else
     REG(0x02002d00) = START;
+#endif
     pause_bus();
+#if defined(LAB_CARD) && !defined(SD_BASELINE)
+    if (!clock_update(1<<16)) return 11; // also retry a failed rate switch
+#else
     if (!clock_update(1<<16)) return 10;
+#endif
 #ifdef NAND_BOOT
     if (wide) {
         if (!command(55|R1,rca) || !(SD(0x20)&32) ||
@@ -203,9 +213,26 @@ static int load(const struct volume *v, const char *name, u32 *dest, u32 limit, 
     while (left && valid(v,c)) {
         if (multi) {
             u32 count=left<v->spc ? left : v->spc;
+#if defined(LAB_CARD) && !defined(SD_BASELINE)
+            // Extend CMD18 only over confirmed consecutive FAT entries.
+            // Stop at the FAT sector boundary, EOF or a 64 KiB transfer.
+            u32 fat[128], last=c;
+            if (!sector(v->fat+c/128,fat)) return 0;
+            u32 after=fat[c%128]&0xfffffff;
+            while (count<left && count+v->spc<=128 && last%128!=127 &&
+                   after==last+1 && valid(v,after)) {
+                last=after;
+                count+=left-count<v->spc ? left-count : v->spc;
+                after=fat[last%128]&0xfffffff;
+            }
+#endif
             if (!sectors(block(v,c),dest,count)) return 0;
             dest+=128*count;
             left-=count;
+#if defined(LAB_CARD) && !defined(SD_BASELINE)
+            c=after;
+            continue;
+#endif
         } else for (u32 i=0; i<v->spc && left; ++i) {
             if (!sector(block(v,c)+i,dest)) return 0;
             dest+=128;

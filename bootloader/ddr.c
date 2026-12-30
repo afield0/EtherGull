@@ -383,7 +383,7 @@ static int memory(void)
 
 static void initialize(int fast)
 {
-#ifdef DDR_CAL
+#if defined(DDR_CAL) || defined(DDR_SAFE)
     int retry=stage_status!=0;
 #else
     int retry=0;
@@ -456,13 +456,15 @@ void stage1(void)
     }
 #endif
     initialize(0);
-#if defined(DDR_CAL)
+#if defined(DDR_CAL) || defined(DDR_SAFE)
     if (stage_status==0x45470406) {
         uart_puts("DDR retry 480 MHz\r\n");
         update(GATE,0x10000,0);
         initialize(0);
     }
     if (stage_status!=0x45470400) return;
+#endif
+#ifdef DDR_CAL
     int saved=saved_profile();
     if (!saved) defaults();
     uart_puts(saved ? "DDR factory record\r\n" : "DDR auto calibration\r\n");

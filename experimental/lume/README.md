@@ -1,6 +1,6 @@
 # Linux 6.18 on the Luckfox Lume
 
-The T153 bench board booted [Linux 6.18.71](https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.71.tar.xz) from standalone microSD and over FEL with all four cores, the EtherGull display application, microSD and both Ethernet controllers. This experimental image runs in RAM and leaves NAND untouched. The console gives direct root access. Use a trusted bench and a card with a valid `ethergull.ini`. The Active profile runs network tests.
+The T153 bench board booted [Linux 6.18.71](https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.71.tar.xz) from standalone microSD, SPI NAND and over FEL with all four cores, the EtherGull display application, microSD and both Ethernet controllers. The root filesystem runs in RAM. Normal builds keep NAND read-only. The console gives direct root access. Use a trusted bench and a card with a valid `ethergull.ini`. The Active profile runs network tests.
 
 ## SSH from a card
 
@@ -37,13 +37,15 @@ The calibration words at SID offsets 0x2c and 0x30 and two-slope conversion foll
 
 ## Memory integrity
 
-The 6.18 SD loaders target **933 MHz DDR3** with all four CPU cores at 1,008 MHz. They read the factory calibration page from SPI NAND and validate it against the chip ID and known Lume memory profile. With a valid record the loader retains its per-bit settings and remeasures the common lane delays. If the page is missing or unusable, the [independent SRAM calibrator](../../bootloader/README.md#automatic-calibration-on-the-618-sd-images) measures settings during boot. Failed 933 MHz validation triggers a 480 MHz recovery attempt. The USB `lab-fast` baseline retains 480 MHz DDR3.
+The default is **480 MHz DDR3** and 1,008 MHz CPU. [Extended copy tests](../../bootloader/README.md#clock-and-storage-trials) found intermittent errors at 933 MHz even with re-centered lanes. Experimental 933 MHz SD loaders read the factory calibration page from SPI NAND and validate it against the chip ID and known Lume memory profile. With a valid record the loader retains its per-bit settings and remeasures the common lane delays. If the page is missing or unusable, the [independent SRAM calibrator](../../bootloader/README.md#automatic-calibration-on-the-618-sd-images) measures settings during boot. Failed 933 MHz validation triggers a 480 MHz recovery attempt. The USB `lab-fast` baseline retains 480 MHz DDR3.
 
-The independent calibrator passed 900 mixed-data copy and CRC checks across two FEL starts with the factory reader disabled. The physical NAND record remained intact. Earlier 933 MHz trials passed fixed patterns and zero-stream SHA checks, but concurrent copies of two real EG01 bundles showed errors in 12 of 50 checks. Several differed by bit 5 of an odd byte. Three sets of 50 checks across two RAM starts passed at 480 MHz. This is a bench observation. Using this board’s saved calibration at 933 MHz, [two RAM-only trials](../../bootloader/README.md#ram-only-calibration-trial) passed 900 checks with two or four workers. These tests cover one board and two software resets. A later cold boot with unchanged factory values produced one intermittent CRC mismatch. See the [automatic calibration results](../../bootloader/README.md#automatic-calibration-on-the-618-sd-images) for the revised timing checks. The installed 5.10 NAND loader still selects its original uncalibrated 933 MHz profile. Avoid flash updates under that profile.
+The independent calibrator passed 900 mixed-data copy and CRC checks across two FEL starts with the factory reader disabled. The physical NAND record remained intact. Earlier 933 MHz trials passed fixed patterns and zero-stream SHA checks, but concurrent copies of two real EG01 bundles showed errors in 12 of 50 checks. Several differed by bit 5 of an odd byte. Three sets of 50 checks across two RAM starts passed at 480 MHz. This is a bench observation. Using this board’s saved calibration at 933 MHz, [two RAM-only trials](../../bootloader/README.md#ram-only-calibration-trial) passed 900 checks with two or four workers. These tests cover one board and two software resets. A later cold boot with unchanged factory values produced one intermittent CRC mismatch. See the [automatic calibration results](../../bootloader/README.md#automatic-calibration-on-the-618-sd-images) for the revised timing checks. The earlier 5.10 NAND loader selected its original uncalibrated 933 MHz profile. Avoid flash updates under that profile.
 
 For a mixed-data stress test copy two different known-good route-2 bundles into RAM, verify their SHA-256 digests against the build host and run [check-copies.sh](check-copies.sh) with both paths as root. For an additional byte comparison, build [compare-copies.c](compare-copies.c) with `arm-linux-gcc -static -Os -s experimental/lume/compare-copies.c -o build/compare-copies` after sourcing `build/env`. Run it once per worker with one 6,000,000–7,340,032 byte file path. Each process checks 200 copies using about 14 MiB. Check memory availability before launching concurrent workers. Compare the source hashes against the host again afterward. The separate [ram-check.c](ram-check.c) test uses arithmetic patterns and can miss errors seen with real images.
 
-Two native 480 MHz DDR splash card starts reached estimated logo backlight in 1.277 s, Linux entry in 1.672–1.673 s, the complete link frame in 3.677–3.679 s and carrier in 6.625–6.626 s. Timing starts at the first DDR message. Earlier tables below describe the older builds.
+With the 25 MHz SD reader and LZ4 kernel, three cold starts reached the splash at an estimated 1.29 s, Linux entry at 1.297 s, the link frame at 3.081–3.092 s and carrier at 6.080–6.161 s. The same 1,008/480 MHz profile passed 450 copy and CRC checks, 800 byte comparisons and 96 SHA-256 digests of 32 MiB each in a FEL trial. CPU and DDR peaks were 62.8 and 63.2 °C.
+
+Two earlier native 480 MHz DDR splash card starts reached estimated logo backlight in 1.277 s, Linux entry in 1.672–1.673 s, the complete link frame in 3.677–3.679 s and carrier in 6.625–6.626 s. Timing starts at the first DDR message. Earlier tables below describe the older builds.
 
 ## Reset and recovery
 
@@ -59,13 +61,16 @@ The [lab driver](io.h) sets up a fixed set of T153 pins, gates and resets. The b
 
 ## Build and run
 
-Start from a [working EtherGull build](../../docs/development-image.md#rebuild). The build reads the existing Bootlin ARM cross compiler, BusyBox, musl, libgpiod, libpcap, iproute2, ethtool, DHCP scripts, eg-curl and CA bundle. The build also uses the pinned Dropbear and sudo sources, the Buildroot 2026.11 sudo patches, and the matching ARM toolchain. It requires dtc, fdtput, fdtget, patch, curl, xz and standard Linux kernel build dependencies. It downloads and verifies the pinned kernel tarball on first use. Kernel sources, objects, initramfs list and image pair live under `build/upstream/`. The production kernel, BSP modules, device trees, initramfs and `out/` are separate.
+Install the host `lz4` command. Linux compresses the kernel and embedded uncompressed initramfs together with LZ4. Early userspace starts the display before BusyBox symlink installation and network setup.
+
+Use the [Debian host prerequisites](../../README.md#build-and-test) and run from a fresh checkout. No Luckfox SDK, 5.10 build, board dump, private key or connected hardware is required.
 
 ```sh
-make -C bootloader verify lab-clocks cpu-clock
-scripts/build-lab-kernel.sh
-python3 -B bootloader/test_lab_boot.py
+scripts/build-lume.sh
+scripts/test-lume.sh
 ```
+
+The default build runs `scripts/build-userspace.sh` for Buildroot, Bootlin, BusyBox, networking tools, HTTPS and certificates. The 6.18 kernel builder adds Dropbear and sudo and creates a dedicated initramfs under `build/upstream/`. The build then packages the splash card and compiles an EG01-only NAND loader. All outputs stay under `build/`. To iterate on the kernel or LCD after the first build, run `scripts/build-lab-kernel.sh` and `scripts/build-standalone-sd.sh --splash`. Run the full build to refresh all checksums before testing.
 
 Start in a fresh [FEL session](../../bootloader/README.md#persistent-fel-development-card) with the serial console free. The host needs pyserial and sunxi-fel.
 
@@ -154,9 +159,21 @@ Host UART timings start at the first DDR banner and exclude switch negotiation a
 
 ### NAND compatibility and recovery
 
-The build also creates `build/upstream/images/fast/nand-candidate.bin` for offline tests. A pre-monitoring build produced 7,065,613 bytes within the 10,158,080-byte limit of the bench boot volume (80 × 126,976). Use `make -C bootloader test-lab-nand PINS=/path/to/production-backup` with the existing production artifacts and saved loader binaries. The test compares the linked selector against the backup, then runs that ARM code with simulated media. It accepted the route-2 lab bundle, rejected a corrupt payload and a route-1 bundle, and honored the existing 5.10 SD override.
+The default build creates `build/upstream/images/fast/nand-candidate.bin` and `build/upstream-nand/ddr-selector.bin`. They are a logical boot volume and a separate loader for the bench layout. Neither is a complete flash image. The 8,254,885-byte bench bundle fit within the 10,158,080-byte limit (80 × 126,976). Run `make -C bootloader test-upstream-nand` after building to exercise the linked loader with simulated media and both real 6.18 bundles. It accepts a route-1 SD override, falls back to route-2 NAND, and rejects corrupt, wrong-route and Android payloads. The selector looks for `EGDEV.BIN` on a data-only card. For this override, copy `build/upstream/images/fast/EGLAB.BIN` as `EGDEV.BIN`.
 
-**Keep 5.10 installed in NAND.** The 6.18 NAND bundle booted through an E907 rehearsal in RAM. The rehearsal uses a simulated 900 ms load deadline. The new display code finished in about 770 ms and Linux reported splash takeover. This does not verify timing from physical NAND.
+The new EG01-only loader is separate from the previously installed loader. The latter includes legacy Android image recognition, built using archived compatibility data. Only the historical `test-lab-nand PINS=...` test requires a previous production archive and 5.10 artifacts.
+
+The bench upgrade used the 480 MHz DDR3 `splash-nand` build. It first booted the existing 5.10 NAND kernel from a FEL rehearsal. We updated slot 1 then slot 0 and verified all eight blocks after each operation. The six factory loader copies remained unchanged. A separate 6.18 FEL maintenance boot updated the UBI boot volume. Both padded SHA-256 digests matched the host predictions and the ECC failure, corruption and incomplete-update counters were zero.
+
+With the bootable card still present and its legacy override set aside, `fel_reset.py --nand-lab` launched the same loader in SRAM. It read 6.18.71 from NAND in 0.564 s. The estimated splash was 0.941 s, the link frame 2.915 s and carrier 5.984 s from the first DDR banner. Use `lab_cycle.py --nand-lab --splash frame --log PATH` with the card removed to time a BootROM start. The legacy `--nand` mode checks 5.10.
+
+Three standalone PoE starts with the card removed selected NAND, completed the E907 frame and entered Active mode with four cores and no DDR retry. Times in seconds start at the first DDR message and exclude power negotiation and BootROM. The splash estimate uses E907 cycles. The link frame is the application’s serial marker after transfer.
+
+| Start | NAND read duration | Splash estimate | Linux handoff | Link frame | Carrier |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0.5646 | 0.8533 | 1.0065 | 2.8004 | 5.8703 |
+| 2 | 0.5645 | 0.8526 | 1.0060 | 2.8007 | 5.8698 |
+| 3 | 0.5646 | 0.8535 | 1.0067 | 2.7911 | 5.7995 |
 
 ### NAND inspection and maintenance
 
@@ -170,7 +187,7 @@ sudo /sbin/eg-boot-volume check /tmp/installed.eg01 /tmp/next.eg01
 
 Use the exact archived route-2 bundles for the installed and candidate versions. Check their SHA-256 digests separately. The checker validates sizes, ARM and DTB headers, CRC, volume health and the entire previous volume including erased padding. A CRC is not a signature.
 
-All normal device trees mark every partition read-only. Only the explicit FEL `install.py boot-lab --fast --maintenance` path changes the RAM copy of the device tree to allow writes to `sys`. Use the 480 MHz DDR initialization (`init`) and the same CPU steps as `bench.py lab-fast`. Attaching a writable UBI device can itself change metadata. The separate `install` operation uses UBI volume update and full readback. It has not been run against physical NAND on 6.18. The update is single-slot and interrupting it can require FEL recovery. Retain the known-good 5.10 maintenance image, full backups and USB recovery access.
+All normal device trees mark every partition read-only. Only the explicit FEL `install.py boot-lab --fast --maintenance` path changes the RAM copy of the device tree to allow writes to `sys`. Use the 480 MHz DDR initialization (`init`) and the same CPU steps as `bench.py lab-fast`. Attaching a writable UBI device can itself change metadata. The separate `install` operation uses UBI volume update and full readback. It was tested on the bench Lume with the exact archived 5.10 and 6.18 bundles. The update is single-slot and interrupting it can require FEL recovery. Retain the known-good 5.10 maintenance image, full backups and USB recovery access.
 
 ### Repeat the stability check
 

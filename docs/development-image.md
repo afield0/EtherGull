@@ -168,11 +168,13 @@ Run `scripts/dev-ssh` for a shell. Deployment cross-compiles the LCD app, upload
 
 ## Rebuild
 
+This section covers the optional 5.10 factory workflow. For the SDK-free 6.18 build, follow [Build and test](../README.md#build-and-test).
+
 Run from the EtherGull root on the prepared Debian 13 x86-64 host.
 
 ```sh
 source scripts/local-deps.sh
-scripts/build-lume.sh
+scripts/build-legacy.sh
 scripts/test-userspace.sh
 scripts/test-lcd.sh
 python3 tests/ram-transfer.py
