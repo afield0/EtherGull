@@ -4,9 +4,61 @@ The independent build creates `out/boot.img` for testing with an existing Lume b
 
 ## NAND installation
 
-### Active image and boot timing
+### DDR selector upgrade
 
-The installed Active payload is 9,144,320 bytes, SHA-256 `8bf81d3c92292679943d36ed64db7b301a52c31a3ac1db782858a09cb2b1aad9`. The LCD service now starts alongside the Ethernet module and checks its PID before starting again. The boot header appends `loglevel=4` to reduce console traffic. Both PHYs use 100 ms reset assertion with 150 ms recovery. SPI1 stays at 1 MHz.
+Both Boot0 slots on the bench board were upgraded in order 1, 0. The archived 64 KiB loader in `production-eded96c3/ddr-selector.bin` has SHA-256 `99b0ec733cd06263ba9d3b1fe55774eed28ed8e3d54e693e93931ddba42c78d6`. It accepts both the build 27 image and the new DEV 6BB14155 image with all four CPUs. Both programmed blocks matched the expected padded SHA-256 `a836b6972031dc19be7c49a7323e76247761400de851532f41d7e73522ec3533`. Each operation preserved the other seven physical blocks. See the [upgrade procedure](../bootloader/README.md#upgrading-the-installed-pair).
+
+The temporary maintenance kernel ran from RAM with CPU frequency scaling and address management probes skipped because they depend on monitor services unavailable at direct boot. The maintenance tool compared the entire previous boot volume to the archived image plus erased padding. Only the unmounted UBI volume `boot` at `/dev/ubi0_4` was updated. Its 9,146,368-byte payload matched SHA-256 `eded96c3f5874d83a6adfa73c142952cda1b4e2aa4caaaa796a8bcf345c6c6da`. Full 10,158,080-byte readback including padding matched `515b4e327fba45290888fd08b745d94db30a96cee7c4db12304d76ace9489bea`. Both UBI status flags were zero. The Boot0 partition hash was unchanged during the volume update.
+
+| Seconds from the first DDR message | After installation | After USB recovery |
+| --- | ---: | ---: |
+| Linux handoff | 1.144 | 1.145 |
+| LCD process | 2.254 | 2.244 |
+| Backlight | 3.814 | 3.804 |
+| Ethernet carrier | 6.746 | 6.746 |
+
+Both runs were software restarts with the card out. Linux reported `DEV 6BB14155` and `NAND / NAND`, all four cores, distinct port MACs, 1000 Mb/s full duplex on eth1 and a DHCPv4 lease. The installed LCD, recovery command, network script and DHCP lease hook matched the archived initramfs. Power-on timing for this version remains unmeasured.
+
+### Production build 27 and free NAND migration
+
+DEV D0C35A4C uses loglevel 4 for normal SD and NAND boots. FEL diagnostic launches retain verbose output. The Lume’s `sunxi_serial` was all zeros on direct boot. Before either port comes up the firmware reads the four public chip-ID words identified by the device tree, hashes their canonical hex representation with an EtherGull prefix and assigns a locally administered unicast pair. The same pair was computed on the free-loader session and observed on factory RAM and NAND boots.
+
+The 9,146,368-byte Android payload SHA-256 is `c2c4bf7084b2b2dcedc0c15627fb9568fbbe0ba15cd1287ce5a002627556b2d1`. It passed RAM boot before the UBI volume update. Readback matched every byte, with payload CRC32 `cf519aba` and padded volume CRC32 `e31e92a8`. The factory restart measured 3.330 s to kernel handoff, 5.946 s to backlight and 8.836 s to carrier from Boot0. Four cores, gigabit Ethernet, DHCPv4, LLDP and CDP passed.
+
+The [separate Boot0 migration](../bootloader/README.md#boot0-installation) replaced blocks 1 then 0 with a 64 KiB free loader. Readback verified the six remaining factory copies and the two new blocks. Local reference files are in `recovery/nand-lume-0402101560/production-c2c4bf70/`. Keep these files for recovery even after building a new development kernel.
+
+#### Autonomous NAND cold start
+
+The serial capture `build/free-nand-cold-27.log` recorded both DDR training passes, NAND mapping, `NAND / NAND`, direct Linux entry and login. The first UART message was `DDR3 start`. No FEL launch, factory Boot0 or U-Boot appeared.
+
+| Milestone | Seconds from first DDR message |
+| --- | ---: |
+| Kernel handoff | 3.176 |
+| LCD service | 4.287 |
+| Login | 4.463 |
+| Ethernet interfaces present | 5.650 |
+| Backlight after first frame | 5.839 |
+| Ethernet carrier | 8.539 |
+
+The operator reported about 6–7 s on USB-C and 10–11 s on PoE from connecting power to the screen. There was no separate PoE UART capture. The live USB-powered board reported `NAND / NAND`, loglevel 4, a 24 MHz physical timer and all four CPUs online by kernel time 0.028847 s. Both MAC addresses matched the earlier factory RAM and NAND boots. The non-PoE port negotiated gigabit and received IPv4, LLDP and CDP.
+
+### Earlier four-core production image on factory NAND
+
+On 2026-12-29 the Lume booted DEV 28B3BA85 with Linux 5.10.198-ethergull build 25. At the time of that test the factory Boot0, U-Boot, PSCI firmware and saved environment were in place. The application reports `U-BOOT / NAND`. Linux reported CPUs 0–3 online, distinct Ethernet addresses, gigabit on eth1, DHCPv4 and live LLDP and CDP. The LCD executable matched the build on all three starts.
+
+The 9,146,368-byte Android image has SHA-256 `385d0f667193aef8b111436f3a6a9da35f3615b255e43fd7bdd929f0d83cb41f`. A temporary fastboot USB download into RAM took 0.59 s. U-Boot verified the CRC32 at both the transfer and launch addresses before the RAM boot. After that passed, the image was restaged and the previous volume CRC32 matched `33b0e723`. Only UBI volume 4 (`boot`) was updated. A full readback matched the payload byte for byte. Payload CRC32 was `07b3835f` and the 10,158,080-byte volume including padding measured `1ad99006`. Corruption and update flags were clear. The local reference is `recovery/nand-lume-0402101560/production-385d0f66/boot.img`.
+
+| USB-C start | Linux handoff | LCD process | Login | Backlight | Carrier |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| U-Boot reset | 2.946 s | 4.011 s | 4.174 s | 5.561 s | 8.451 s |
+| Linux restart | 3.338 s | 4.393 s | 4.556 s | 5.942 s | 8.843 s |
+| Power cycle | 3.294 s | 4.359 s | 4.523 s | 5.908 s | 8.799 s |
+
+The host timed UART markers from the first Boot0 banner with the card removed. Backlight marks the GPIO action after the first frame transfer. The interval between connecting power and the first banner and the optical response of the display are unmeasured. Local captures are `build/production-nand-{1,2,cold}.log`.
+
+### Earlier Active image and boot timing
+
+The previous Active payload is 9,144,320 bytes, SHA-256 `8bf81d3c92292679943d36ed64db7b301a52c31a3ac1db782858a09cb2b1aad9`. The LCD service now starts alongside the Ethernet module and checks its PID before starting again. The boot header appends `loglevel=4` to reduce console traffic. Both PHYs use 100 ms reset assertion with 150 ms recovery. SPI1 stays at 1 MHz.
 
 The Android image booted from RAM through U-Boot before installation. Its first HTTP portal request timed out and the repeat returned NONE. After restaging by XMODEM at 115200, U-Boot verified the previous volume CRC32 (`d7ce5553`) and incoming payload CRC32 (`6f58af2a`). Only the named UBI volume `boot` was updated with `ubi write`. The readback matched all 9,144,320 bytes using `cmp.b`. Full volume CRC32 was `33b0e723`, including erased padding. Corruption and update flags were both zero. The factory boot stages and environment were retained.
 
@@ -173,7 +225,7 @@ Run `scripts/stage-ram.py` with no arguments to check local hashes and address l
 
 ### LCD checks
 
-Use the [header wiring](../README.md#2-inch-lcd-wiring). Disconnect power and the USB-TTL adapter before changing connections. The manual check reads GPIO and SPI metadata only. Stop the live screen first. The GPIO chip is selected by label `3604000.pinctrl`, using offsets 206 (PG14, DC), 207 (PG15, reset) and 112 (PD16, backlight). Unclaimed GPIO lines still need pinmux and electrical verification.
+Use the [header wiring](../README.md#lcd). Disconnect power and the USB-TTL adapter before changing connections. The manual check reads GPIO and SPI metadata only. Stop the live screen first. The GPIO chip is selected by label `3604000.pinctrl`, using offsets 206 (PG14, DC), 207 (PG15, reset) and 112 (PD16, backlight). Unclaimed GPIO lines still need pinmux and electrical verification.
 
 | Command | Purpose |
 | --- | --- |
@@ -226,4 +278,4 @@ The original DTB describes 512 MiB. Both Boot0 and U-Boot reported 128 MiB. The 
 
 No Lume or T153 target was found in [U-Boot](https://github.com/u-boot/u-boot/tree/ece349ade2973e220f524ce59e59711cc919263f) or in the [upstream Linux ARM Allwinner device trees](https://github.com/torvalds/linux/tree/ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7/arch/arm/boot/dts/allwinner). The vendor U-Boot fork supplies a T153 configuration. Its default package also includes OP-TEE. Whether that component can be omitted is unresolved.
 
-[SyterKit's T153 example](https://github.com/YuzukiHD/SyterKit/blob/1e6944853a4ef37a6111b2a834490f106b78f2ea/boards/tlt153-minievm/board.dts) targets a DDR4 MiniEVM. The Lume uses DDR3. The [SoC build](https://github.com/YuzukiHD/SyterKit/blob/1e6944853a4ef37a6111b2a834490f106b78f2ea/soc/sun8iw22/Makefile) links a binary libdram.a. A source-only Lume DRAM initializer and SPI NAND first-stage loader remain unverified. Retain the factory boot stages for now.
+[SyterKit's T153 example](https://github.com/YuzukiHD/SyterKit/blob/1e6944853a4ef37a6111b2a834490f106b78f2ea/boards/tlt153-minievm/board.dts) targets a DDR4 MiniEVM. The Lume uses DDR3. The [SoC build](https://github.com/YuzukiHD/SyterKit/blob/1e6944853a4ef37a6111b2a834490f106b78f2ea/soc/sun8iw22/Makefile) links a binary libdram.a. The [EtherGull loader](../bootloader/README.md) now provides source implementations of Lume DDR3 initialization and SPI NAND boot.

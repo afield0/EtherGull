@@ -2,7 +2,7 @@
 
 EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a 2-inch colour display. Plug it into a wall jack to check the negotiated link, identify the switch port, see which addresses the network assigns and test Internet access. The portrait display cycles through the results automatically. No buttons, phone or configuration card are required for everyday use.
 
-**EtherGull also boots Linux with its own [free bootloader](bootloader/README.md).** The Lume’s built-in BootROM loads a 64 KiB image from microSD. EtherGull then trains DDR3, reads the kernel and device tree from FAT32 and starts Linux directly. This path bypasses factory Boot0 and U-Boot and leaves NAND intact.
+**[EtherGull’s free bootloader](#free-bootloader-performance) cut time to Linux by 66% in our NAND restart tests.** Its 64 KiB first stage trains DDR3 and launches Linux on all four cores. You can try it from a standalone microSD card while keeping the factory installation intact.
 
 [Build a standalone card](#standalone-microsd) · [Explore the loader](bootloader/) · [See the benchmarks](#free-bootloader-performance) · [Use the tester](#using-the-tester)
 
@@ -10,42 +10,52 @@ EtherGull is a handheld Ethernet tester built around the Luckfox Lume T153 and a
 | --- | --- | --- |
 | ![Link at 1000 Mbps with full duplex and zero errors](docs/link-preview.png) | ![LLDP switch name, port, PVID and management address](docs/lldp-preview.png) | ![CDP device ID, port, native VLAN and management address](docs/cdp-preview.png) |
 
-*The 240 × 320 previews use the firmware renderer with simulated network data. The header shows the build ID and the bootloader and kernel sources.*
+*The 240 × 320 previews use the firmware renderer with simulated network data. The header shows the build ID and a short boot label.*
 
 ## Free bootloader performance
 
-**Data caching saved about five seconds on each storage path.** In a RAM-based experiment on the Lume, the loader staged the kernel and device tree from quad SPI NAND in **1.76 seconds** and from microSD in **2.17 seconds**. Both paths passed byte-for-byte USB verification.
+**EtherGull handed off to Linux in 1.14 seconds, down from 3.33 seconds with the factory boot chain.** On the same Luckfox Lume T153, the LCD backlight came on 2.14 seconds earlier and gigabit link arrived 2.09 seconds earlier.
+
+![NAND restart comparison. Factory versus EtherGull time to Linux was 3.33 vs 1.14 seconds, backlight 5.95 vs 3.81 seconds, and Ethernet carrier 8.84 vs 6.75 seconds.](docs/nand-boot-comparison.svg)
+
+| NAND boot path | Luckfox factory chain | EtherGull free loader |
+| --- | --- | --- |
+| After the chip’s BootROM | Proprietary Boot0, OP-TEE and U-Boot | [64 KiB GPL-2.0-only first stage](bootloader/) directly to Linux |
+| DDR3 setup | Factory initialization code | [Source-built training and address checks](bootloader/ddr.c) at 480 and 933 MHz |
+| Starting all four cores | Linux calls the factory PSCI firmware | Linux starts the other cores through the [native T153 driver](bootloader/lume_smp.h) |
+| Development card | The tested U-Boot reported no MMC device | Checks FAT32 for `EGDEV.BIN` and falls back to the installed kernel |
+| Best fit | Factory evaluation, U-Boot console and firmware services | Dedicated tester, SD development and [one-shot USB recovery](bootloader/README.md#one-shot-fel-command) |
+
+The proprietary component here is the factory Boot0 stage. U-Boot and OP-TEE are open-source projects. EtherGull skips both on its direct boot path. Its native CPU support covers startup only. It does not provide a resident secure monitor, CPU hotplug or suspend.
+
+**How we measured.** One [factory restart](docs/development-image.md#production-build-27-and-free-nand-migration) used DEV D0C35A4C. The EtherGull results average [two installed NAND restarts](docs/development-image.md#ddr-selector-upgrade) using DEV 6BB14155. Both builds used Linux 5.10.198 with four cores and the same console log level. The builds differed, so these are whole-system results. The [serial timer](bootloader/README.md#comparing-serial-boot-milestones) starts at the first Boot0 or DDR banner, excluding power delivery and BootROM time. Backlight follows the first frame transfer. Ethernet link means carrier, before DHCP.
+
+### Where the two seconds went
+
+The previous free NAND loader reached Linux in [3.18 seconds](bootloader/README.md#profiling-the-installed-loader). DDR training took just 0.22 seconds. The expensive work was reading, checking and unpacking the kernel while the loader ran from uncached SRAM.
+
+The [optimized loader](bootloader/ddr_selector.c) copies the media reader into verified DDR and runs it with a cacheable stack. That puts the CRC lookup table in cached memory. On the installed board, NAND mapping finished at **0.38 s**, the payload read finished at **1.01 s**, and the loader handed control to Linux at **1.14 s**. Both DDR checks remain enabled.
+
+**[Try the free loader on microSD](#standalone-microsd)** without changing NAND. The [NAND installer](bootloader/README.md#boot0-installation) is experimental and specific to the bench board’s layout.
+
+<details>
+<summary>Earlier storage experiments and cold-start measurements</summary>
 
 ![Cache off and on at fixed CPU and DDR speeds. Quad NAND went from 6.99 to 1.76 seconds and microSD from 7.37 to 2.17 seconds.](docs/bootloader-timing.svg)
 
-These are [single-board measurements](bootloader/README.md#ram-caching-and-media-benchmarks) with the loader running in RAM through USB FEL, the chip’s recovery mode. Timing includes cache setup and shutdown. It excludes DDR initialization, USB verification, Linux startup and the first LCD frame. The standard boot images still run uncached.
+These [RAM experiments](bootloader/README.md#ram-caching-and-media-benchmarks) timed individual changes in USB FEL recovery. They cover kernel and device tree staging, excluding DDR initialization, USB readback and Linux startup.
 
 | Improvement | What changed on the bench |
 | --- | --- |
 | [SD and NAND readers](bootloader/README.md#read-only-nand-verification) | Four-bit, multi-sector SD reads and larger NAND transfers helped cut selection and staging from 19.07 to 8.80 s on SD and 42.85 to 10.55 s on NAND. |
 | [Quad SPI](bootloader/README.md#read-only-spi-nand-timing-experiment) | At 24 MHz, four data lines reduced the NAND data read from 5.10 to 2.82 s. |
+| [SPI clock and DMA](bootloader/README.md#quad-spi-clock-and-dma-trials) | With caching and 933 MHz DDR3, increasing SPI0 from 24 to 100 MHz cut NAND staging from 1.754 to **0.901 s**. DMA took 0.920 s at 100 MHz. |
 | [CPU clock](bootloader/README.md#cpu-pll-experiment-in-fel) | Restoring the factory 1,008 MHz CPU speed reduced the uncached quad NAND benchmark from 8.15 to 7.10 s. |
 | [DDR3 training](bootloader/README.md#two-stage-ddr3-initialization) | At 933 MHz, all 128 MiB passed two memory patterns. Compared with 480 MHz DDR3, cached SD loading fell from 2.17 to 2.03 s and cached NAND loading improved by 4 ms. |
 
-Each row describes a separate experiment. The [benchmark instructions](bootloader/README.md#ram-caching-and-media-benchmarks) explain how to reproduce the cache comparison.
+The earlier free NAND loader took about 6–7 seconds on USB-C and 10–11 seconds on PoE from power connection to the visible screen. The original standalone card took about 28–30 seconds on PoE. These operator observations predate the optimized builds. The latest standalone card reached backlight at 7.35 seconds and carrier at 10.27 seconds on a software restart. Cold power-on measurements for the latest builds are still open.
 
-### What boots today
-
-- **Standalone microSD** passed USB and PoE cold starts. The board reached the portrait UI and negotiated gigabit on both ports in separate tests. DHCP, CDP, both public pings and HTTPS worked. [Try the standalone build](#standalone-microsd).
-- **Free NAND loader prototype** checks for a development bundle on SD, then falls back to the installed NAND image. Both selections passed readback checks in RAM, and the SD path reached Linux. The bench board still has its factory NAND boot stages. [NAND installation is experimental](bootloader/README.md#permanent-nand-prototype) and no flash writer is included.
-- **Factory U-Boot** remains available for evaluation. The Active image passed a RAM boot and two unattended NAND restarts on USB-C power.
-
-### Cold start and restart timings
-
-**Standalone microSD.** The operator measured about 28–30 seconds from connecting PoE to the first visible NO LINK screen. Linux launched the LCD app at 2.49 seconds of kernel uptime and reported gigabit full duplex at 7.42 seconds. Kernel uptime excludes PoE negotiation and loader time.
-
-**Factory NAND loader.** These [USB-powered restart measurements](docs/development-image.md#nand-installation) start at the first Boot0 serial message.
-
-| Milestone | Earlier passive image | Active image |
-| --- | ---: | ---: |
-| LCD application launch | 5.52 s | 4.41 s |
-| Backlight enabled after frame transfer | Unmeasured | 5.95–5.96 s |
-| Ethernet link detected | 12.07 s | 8.85–8.86 s |
+</details>
 
 ## Using the tester
 
@@ -61,17 +71,22 @@ The following modes describe the current source build. The link page shows the m
 
 ### Boot paths and the LCD header
 
-Each page shows the running EtherGull application build at left and **loader / kernel** at right. `DEV` plus eight hexadecimal digits identifies the source contents under `src/` and `firmware/`. Run `scripts/firmware-version.sh` to compare a checkout. This ID can change after a RAM deployment and is independent of the Linux kernel version. The right label comes from an explicit kernel command-line tag. Missing, ambiguous or unrecognized tags show `UNKNOWN`. The profile source is independent of the boot path.
+Each page shows the application build at left and a short boot label at right. The first line of `/run/ethergull.log` keeps the full loader and kernel route.
 
-| LCD label | Purpose | Status |
+| LCD | Meaning | Routes in the log |
 | --- | --- | --- |
-| `NAND / NAND` | Permanent installation with the free loader and installed kernel | NAND selection and readback verified from RAM |
-| `NAND / SD` | Free NAND loader selected a development bundle from the card | SD selection and readback verified from RAM |
-| `SD / SD` | Standalone development from the sector-16 SD loader | Verified on the bench |
-| `U-BOOT / NAND`, `U-BOOT / SD`, `U-BOOT / RAM` | Evaluation using the factory loader | Existing boot workflows, new labels require updated images or commands |
-| `FEL / USB`, `FEL / SD` | USB recovery experiments | Combined selector booted Linux from SD through FEL in RAM |
+| `SD` | Standalone card or factory SD boot | `SD / SD`, `U-BOOT / SD` |
+| `NAND` | Installed system | `NAND / NAND`, `U-BOOT / NAND` |
+| `DEV` | SD override, RAM or USB recovery | `NAND / SD`, `U-BOOT / RAM`, `FEL / USB`, `FEL / SD` |
+| `UNKNOWN` | Missing, ambiguous or unrecognized boot tag | `UNKNOWN` |
 
-For the [proposed permanent installation](bootloader/README.md#permanent-nand-prototype), the developer puts a single `EGDEV.BIN` in the first FAT32 partition's root. A normal technician card can hold just `ethergull.ini`. A card with its own boot sector takes precedence on this board, so keep standalone cards separate. The factory loader is still installed on the bench board. It cannot select `EGDEV.BIN` by itself.
+The left-hand `DEV` plus eight hexadecimal digits identifies the source contents under `src/` and `firmware/`. Run `scripts/firmware-version.sh` to compare a checkout. The boot label comes from the kernel command line, independently of the card profile.
+
+For development with the [free NAND loader](bootloader/README.md#boot0-installation), put a single `EGDEV.BIN` in the first FAT32 partition's root. A normal technician card can hold just `ethergull.ini`. A card with its own boot sector takes precedence on this board, so keep standalone cards separate. Factory U-Boot cannot select `EGDEV.BIN` by itself.
+
+### Ethernet addresses
+
+Before link negotiation, [eg-port-macs](firmware/overlay/usr/bin/eg-port-macs) derives a pair of locally administered unicast addresses from the public T153 chip ID. The final bit distinguishes the two ports. The first upgrade can change DHCP leases and any address-based reservations. If the ID is unavailable, the firmware logs a warning to `/run/ethernet.log` and checks the driver addresses for duplicates. In that case addresses can change between boots.
 
 ### Configure a microSD card
 
@@ -103,7 +118,7 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 
 | Page | What to look for |
 | --- | --- |
-| Link and health | Speed, duplex, autonegotiation, RX/TX errors, link drops, stable time and recent error rate. The current PHY driver lacks cable-pair testing. |
+| Link and health | Speed, duplex, autonegotiation, both local MAC addresses and RX/TX errors. Link Health shows stable time, drops, recent error rate and configuration source. |
 | LLDP and CDP | Switch name, port ID, management address and advertised VLAN. Pages appear when advertisements arrive and expire with their advertised lifetime. |
 | VLAN | Compare LLDP PVID and CDP native VLAN with up to four tag IDs observed in the last 120 seconds. An access port may deliver untagged traffic. |
 | IPv4 / DHCP | Address, mask, gateway, DNS servers and granted lease duration. The local tests page also shows the DHCP server. |
@@ -158,6 +173,7 @@ Start with the [Debian host requirements and SDK revisions](docs/development-ima
 scripts/build-lume.sh
 scripts/test-userspace.sh
 scripts/test-lcd.sh
+sh tests/port-macs.sh
 tests/profiles.sh
 tests/internet.sh
 python3 tests/ram-transfer.py
@@ -166,15 +182,30 @@ python3 tests/ram-transfer.py
 
 If using locally unpacked dependencies under `build/deps`, run `source scripts/local-deps.sh` first. Output includes `zImage`, `lume.dtb`, `rootfs.cpio.gz` and `boot.img`.
 
+The build also generates `build/EGDEV.BIN` for the free loader’s SD override and `build/ethergull-nand.bin` for its proposed logical boot volume. Both contain the same kernel with route-specific four-core device trees. Neither is a raw NAND image.
+
 **Do not flash `out/boot.img` as a full NAND image.** It is an Android v2 boot payload for the existing bootloader. It lacks partition data and early boot stages. Start with [RAM staging](docs/development-image.md#ram-staging). The [NAND bench record](docs/development-image.md#nand-installation) describes the original installation and recovery backup. Restoration remains untested.
 
 ### Standalone microSD
 
-After building Linux, run `scripts/build-standalone-sd.sh` from the repository root. This requires util-linux, dosfstools and mtools. Verify with `sha256sum -c build/ethergull-sd.img.sha256`. The script only creates local files.
+After building Linux, use util-linux, dosfstools and mtools to create a standalone card image locally.
 
-Write `build/ethergull-sd.img` as a whole-disk image to a spare card. Imaging replaces the partition table and existing data. The 256 MiB image includes the loader before the first partition and a 240 MiB FAT32 volume. Larger cards retain unused space. Boot with the card inserted. It defaults to Active.
+```sh
+scripts/build-standalone-sd.sh --fast
+sha256sum -c build/ethergull-fast-sd.img.sha256
+```
 
-For kernel updates on an already bootable card, replace `zImage`, `linux.dtb` and the optional FEL rehearsal tree `felsd.dtb` together from `build/sd/` and refresh the checksums. Preserve `ethergull.ini`. The loader reads the two payloads by short name. A damaged payload can stop the boot after the ROM has selected the card. Remove the card with power off to return to NAND.
+Write `build/ethergull-fast-sd.img` as a whole-disk image to a spare card. **Imaging replaces the partition table and existing data.** The 256 MiB image includes the loader before the first partition and a 240 MiB FAT32 volume. Larger cards retain unused space. Boot with the card inserted. It defaults to Active.
+
+For subsequent updates, preserve `ethergull.ini` and use the file that matches your loader.
+
+| Boot path | Files to copy to the FAT32 root |
+| --- | --- |
+| Fast standalone card (`--fast`) | Copy `build/fast-sd.bin` as `EGDEV.BIN` |
+| Free NAND loader with a development card | Copy `build/EGDEV.BIN` onto a card without its own loader |
+| Original standalone card (omit `--fast`) | Copy `zImage` and `linux.dtb` together from `build/sd/` |
+
+Refresh the checksums after updating files. A damaged standalone card can stop boot before NAND selection. Power off and remove it to return to the installed system.
 
 ### Serial test with factory U-Boot
 

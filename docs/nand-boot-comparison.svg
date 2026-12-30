@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="424" viewBox="0 0 1000 424" role="img" aria-labelledby="title desc">
+  <title id="title">EtherGull free loader versus the factory boot chain</title>
+  <desc id="desc">NAND software restarts on a Luckfox Lume T153, measured from each loader’s first serial banner. Time to Linux fell from 3.33 to 1.14 seconds, backlight from 5.95 to 3.81 seconds, and Ethernet carrier from 8.84 to 6.75 seconds.</desc>
+  <style>
+    text { font-family: "DejaVu Sans",sans-serif; fill: #f2f8ff }
+    .muted { fill: #b3c9dc; font-size: 16px }
+    .name { font-weight: bold; font-size: 21px }
+    .time { font-family: "DejaVu Sans Mono",monospace; font-size: 19px }
+    .gain { fill: #58e5ba; font-size: 23px; font-weight: bold; text-anchor: end }
+  </style>
+  <rect width="1000" height="424" rx="18" fill="#091925"/>
+  <path d="M28 34 Q44 34 55 48 Q66 34 82 34" stroke="#53c7fc" stroke-linecap="round" stroke-width="5" fill="none"/>
+  <text x="100" y="50" font-size="28" font-weight="bold">NAND boot on the Lume T153</text>
+  <rect x="606" y="33" width="17" height="17" rx="3" fill="#93abc2"/>
+  <text x="633" y="48" font-size="17">Factory chain</text>
+  <rect x="799" y="33" width="17" height="17" rx="3" fill="#58e5ba"/>
+  <text x="826" y="48" font-size="17">EtherGull GPL</text>
+  <path d="M30 77 H970 M30 365 H970" stroke="#304659"/>
+  <text x="968" y="104" class="muted" text-anchor="end">Time saved</text>
+  <path d="M222 110 V349 M350 110 V349 M478 110 V349 M606 110 V349 M734 110 V349" stroke="#243949"/>
+  <g transform="translate(0 118)">
+    <text class="name" x="30" y="31">Linux handoff</text>
+    <rect x="222" width="213.1" height="18" rx="4" fill="#93abc2"/>
+    <text class="time" x="447" y="16">3.33 s</text>
+    <rect x="222" y="29" width="73.2" height="18" rx="4" fill="#58e5ba"/>
+    <text class="time" x="307" y="45">1.14 s</text>
+    <text class="gain" x="968" y="31">66%</text>
+  </g>
+  <g transform="translate(0 205)">
+    <text class="name" x="30" y="31">LCD backlight</text>
+    <rect x="222" width="380.5" height="18" rx="4" fill="#93abc2"/>
+    <text class="time" x="615" y="16">5.95 s</text>
+    <rect x="222" y="29" width="243.8" height="18" rx="4" fill="#58e5ba"/>
+    <text class="time" x="478" y="45">3.81 s</text>
+    <text class="gain" x="968" y="31">36%</text>
+  </g>
+  <g transform="translate(0 292)">
+    <text class="name" x="30" y="31">Ethernet link</text>
+    <rect x="222" width="565.5" height="18" rx="4" fill="#93abc2"/>
+    <text class="time" x="800" y="16">8.84 s</text>
+    <rect x="222" y="29" width="431.8" height="18" rx="4" fill="#58e5ba"/>
+    <text class="time" x="666" y="45">6.75 s</text>
+    <text class="gain" x="968" y="31">24%</text>
+  </g>
+  <text class="muted" x="30" y="401">Seconds from first serial banner  ·  Software restarts  ·  Factory × 1, EtherGull × 2  ·  Different OS builds</text>
+</svg>
