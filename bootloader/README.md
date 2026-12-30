@@ -772,3 +772,14 @@ The C entry records `0x4547ffff` on a BSS failure or `0x45470101` before startin
 | 1 | Unexpected line control or divisor latch inaccessible |
 | 2 | Timed out waiting for the transmit register |
 | 3 | Timed out draining the transmitter |
+
+### PoE and FEL baseline before the kernel port
+
+The persistent card and gi17 hook completed three full 5.10.198-ethergull RAM boots on the bench Lume. A controlled fourth attempt stopped after DDR init and deliberately withheld Linux. The retry loop cycled power and completed the next boot without intervention. This exercised recovery from a missing launch using a simulated timeout, without forcing a real kernel crash.
+
+| Host time from FEL execute | First boot | After recovery | Repeat |
+| --- | ---: | ---: | ---: |
+| LCD process starts | 3.752 s | 3.804 s | 3.763 s |
+| Serial login | 4.066 s | 4.116 s | 4.076 s |
+
+All three launches confirmed four CPUs and a 24 MHz physical timer. These times exclude PoE, DDR setup and USB transfer. The first boot had 103952 KiB total and 76744 KiB available at the sample. The PoE interface eth0 negotiated 1000 Mb/s full duplex at kernel time 7.257 s and acquired IPv4. BusyBox SHA-256 over 32 MiB of zeros took 3.74 s (8.56 MiB/s) using the FEL initialization path. The 5.10 baseline zImage SHA-256 was `a0101ae4622b8affd4a6689dacd96c2eb805c3bd02d6313acf07f13fe285b67e`.
