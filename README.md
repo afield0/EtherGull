@@ -280,6 +280,8 @@ scripts/dev-ssh 'tail /run/ethergull.log'
 
 The bootstrap pins the board's host key over serial and starts Dropbear on TCP 2222. Deployment verifies the new application and restarts the LCD service in RAM. Changes to the kernel, device tree or network scripts require a new image for persistent use. [Development access and rollback](docs/development-image.md#temporary-development-access)
 
+See [card candidate builds and component notices](docs/card-release.md) for packaging and verification.
+
 ## Next hardware checks
 
 1. Exercise Silent, invalid-card and Development startup with physical microSD cards and check traffic on the wire.

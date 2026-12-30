@@ -1,0 +1,23 @@
+name: Lume firmware
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison ca-certificates cpio curl file flex git gzip \
+            libelf-dev libssl-dev lz4 m4 patch perl python3 rsync tar unzip wget xz-utils bzip2 \
+            device-tree-compiler dosfstools fdisk mtools gcc-riscv64-unknown-elf \
+            binutils-riscv64-unknown-elf qemu-user python3-unicorn openssh-client
+      - name: Build the candidate and run offline hardware models and ARM tests
+        run: |
+          export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+          scripts/release-lume.sh 0.1.0-rc1
