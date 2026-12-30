@@ -4,7 +4,7 @@
 
 The 2-inch portrait display cycles through results automatically. With the PoE module fitted, one cable supplies power and data. Active mode works without a card. For passive monitoring, select Silent mode in [`ethergull.ini`](firmware/ethergull.ini) and verify the badge before connecting.
 
-[Use the tester](#using-the-tester) · [Wire the display](#hardware-and-wiring) · [Build EtherGull](#build-and-test) · [GPL bootloader and Linux 6.18](#luckfox-lume-gpl-bootloader-and-linux-618)
+[Use the tester](#using-the-tester) · [Generate ethergull.ini](https://afield0.github.io/EtherGull/) · [Wire the display](#hardware-and-wiring) · [Build EtherGull](#build-and-test) · [GPL bootloader and Linux 6.18](#luckfox-lume-gpl-bootloader-and-linux-618)
 
 | Gigabit link | LLDP | CDP |
 | --- | --- | --- |
@@ -58,7 +58,9 @@ Before link negotiation, [eg-port-macs](firmware/overlay/usr/bin/eg-port-macs) d
 
 ### Configure a microSD card
 
-Copy [ethergull.ini](firmware/ethergull.ini) to the root of the first FAT32 partition. Insert the card before power-up. The firmware mounts it read-only, parses the file once and unmounts it. The supplied example selects Silent.
+[Open the configuration tool](https://afield0.github.io/EtherGull/) to select the operating mode, enabled ports and network checks. It starts in **Active** mode and generates `ethergull.ini` locally in your browser. For offline use, download [the standalone HTML file](site/index.html). The [sample INI](firmware/ethergull.ini) selects **Silent**.
+
+Save `ethergull.ini` at the root of the first FAT32 partition, replacing any existing profile. Insert the card before power-up. The firmware mounts it read-only, parses the file once and unmounts it.
 
 **For networks that prohibit active tests**, first power the device over USB-C with Ethernet disconnected and verify the **SILENT** badge. A detected card with missing or invalid settings selects Silent and shows **SD ERR**. An undetected card looks like no card and selects Active. Verify card handling before relying on a PoE-only start on a restricted network.
 
