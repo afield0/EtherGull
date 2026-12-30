@@ -123,6 +123,27 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(steps,list(range(35)))
         self.assertEqual(self.page,self.original)
 
+    def test_secondary_interlock(self):
+        ram = {0x07050074: bytes(12), 0x07051054: struct.pack('<3I',255,255,255)}
+
+        def read(command, addr, size):
+            self.assertEqual(len(ram[addr]), size)
+            return ram[addr]
+
+        with unittest.mock.patch.object(fel, 'read_ram', read):
+            fel.require_park_free(None)
+            fel.require_park_free(None, 1)
+            with self.assertRaises(RuntimeError):
+                fel.require_park_free(None, 2)
+            ram[0x07050074] = struct.pack('<3I',0x44201000,0,0)
+            ram[0x07051054] = struct.pack('<3I',0,255,255)
+            ram[0x44201fc0] = bytes(24)
+            for target in (None, 1, 2):
+                with self.assertRaises(RuntimeError):
+                    fel.require_park_free(None, target)
+            ram[0x44201fc0] = struct.pack('<6I',1,0x80000001,0,0xfffffffe,0x45470101,1)
+            fel.require_park_free(None, 2)
+
     def test_boot_evidence(self):
         line = (b"EtherGull Linux entry=43100000 dtb=43000000\r\n"
                 b"[ 0.000000] Kernel command line: earlycon=uart8250,mmio32,0x02600000\n")
@@ -130,6 +151,15 @@ class TransferTests(unittest.TestCase):
         self.assertTrue(launch.reached_login(line + b"ethergull login:"))
         for failure in (b"HELLO! BOOT0", b"U-Boot 2023", b"Kernel panic"):
             self.assertFalse(launch.reached_login(line + failure + b"ethergull login:"))
+
+    def test_quiet_nand_evidence(self):
+        line = (b"FEL / NAND verified\nEtherGull Linux entry=43100000 dtb=43000000\n"
+                b"EtherGull link screen starting at 0.7s\nethergull login:")
+        self.assertTrue(launch.reached_login(line, quiet_nand=True))
+        self.assertFalse(launch.reached_login(line))
+        for bad in (line[5:], line.replace(b"screen", b"missing"), line + b"HELLO! BOOT0",
+                    line + b"U-Boot 20", line + b"Kernel panic"):
+            self.assertFalse(launch.reached_login(bad, quiet_nand=True))
 
     def test_peripheral_guard(self):
         regs = {0x02002c0c: 0x10001, 0x03120004: 1, 0x44000bfc: 0x45470500,

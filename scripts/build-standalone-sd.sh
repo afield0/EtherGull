@@ -4,25 +4,40 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$PATH:/usr/sbin"
-make -C bootloader direct
+loader=direct
+output=build/ethergull-sd.img
+case "${1:-}" in
+    --fast) loader=fast-card; output=build/ethergull-fast-sd.img ;;
+    "") ;;
+    *) echo "Usage: $0 [--fast]" >&2; exit 2 ;;
+esac
+make -C bootloader "$loader"
 scripts/stage-sd.sh --direct
 tmp=$(mktemp -d build/sd-image.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 img="$tmp/ethergull-sd.img"
 truncate -s 256M "$img"
 printf 'label: dos\nunit: sectors\n\nstart=32768, type=c\n' | sfdisk "$img"
-dd if=build/bootloader/direct.bin of="$img" bs=512 seek=16 conv=notrunc status=none
-dd if="$img" bs=512 skip=16 count=128 status=none | cmp - build/bootloader/direct.bin
+dd if="build/bootloader/$loader.bin" of="$img" bs=512 seek=16 conv=notrunc status=none
+dd if="$img" bs=512 skip=16 count=128 status=none | cmp - "build/bootloader/$loader.bin"
 truncate -s 240M "$tmp/fat"
 mkfs.vfat -F 32 -h 32768 -n ETHERGULL "$tmp/fat"
 files=(zImage linux.dtb felsd.dtb ethergull.ini)
-(cd build/sd && sha256sum zImage linux.dtb felsd.dtb) > "$tmp/SHA256SUMS"
-mcopy -i "$tmp/fat" build/sd/{zImage,linux.dtb,felsd.dtb,ethergull.ini} "$tmp/SHA256SUMS" ::/
+stage=build/sd
+if [[ $loader == fast-card ]]; then
+    stage=$tmp
+    cp build/fast-sd.bin "$stage/EGDEV.BIN"
+    cp build/sd/ethergull.ini "$stage/"
+    files=(EGDEV.BIN ethergull.ini)
+fi
+(cd "$stage" && sha256sum "${files[@]}") > "$tmp/SHA256SUMS"
+for f in "${files[@]}"; do mcopy -i "$tmp/fat" "$stage/$f" ::/; done
+mcopy -i "$tmp/fat" "$tmp/SHA256SUMS" ::/
 fsck.vfat -n "$tmp/fat"
 dd if="$tmp/fat" of="$img" bs=1M seek=16 conv=notrunc,sparse status=none
 for f in "${files[@]}"; do
-    mtype -i "$img@@16777216" "::$f" | cmp - "build/sd/$f"
+    mtype -i "$img@@16777216" "::$f" | cmp - "$stage/$f"
 done
-mv -T "$img" build/ethergull-sd.img
-sha256sum build/ethergull-sd.img >build/ethergull-sd.img.sha256
-echo 'Experimental standalone card image built in build/ethergull-sd.img'
+mv -T "$img" "$output"
+sha256sum "$output" >"$output.sha256"
+echo "Experimental standalone card image built in $output"

@@ -21,12 +21,48 @@ void boot_sd(void)
     if (control & 5) return;
     stage_status=0x454709ff;
 #ifdef NAND_BOOT
+#ifdef FAST_BOOT
+    extern int fast_select(void);
+#ifdef FEL_REHEARSAL
+    if (uart_puts("FEL fast selection\r\n")) return;
+#else
+    extern int cpu_fast(void);
+    if (!cpu_fast()) {
+        uart_puts("CPU clock preflight failed\r\n");
+        return;
+    }
+#ifndef SD_ONLY
+    // The ROM may have left SPI0 clocked after loading this image. Only the
+    // NAND reset path owns this controller. Never disturb an active transfer.
+    volatile u32 *gate=(volatile u32 *)0x02002f04;
+    volatile u32 *clock=(volatile u32 *)0x02002f00;
+    if (*gate==0x10001 && (*clock & (1u<<31))) {
+        if (*(volatile u32 *)0x04025008 & (1u<<31)) {
+            uart_puts("SPI0 still active\r\n");
+            return;
+        }
+        *gate=1;
+        *gate=0;
+    }
+    if (!*gate) *clock=0;
+    __asm__ volatile("dsb sy" ::: "memory");
+#endif
+#endif
+    int source=fast_select();
+#else
     int source=select_kernel((byte *)0x41000000,(byte *)0x43000000,(byte *)0x43100000);
+#endif
     if (!source) {
         uart_puts("No valid development or installed image\r\n");
         return;
     }
+#ifdef FEL_REHEARSAL
+    if (source!=INSTALLED || uart_puts("FEL / NAND verified\r\n")) return;
+#elif defined(SD_ONLY)
+    uart_puts("Fast SD / SD\r\n");
+#else
     uart_puts(source==SD_DEV ? "NAND / SD\r\n" : "NAND / NAND\r\n");
+#endif
     stage_status=0x45470900;
 #else
     uart_puts("EtherGull direct microSD\r\n");

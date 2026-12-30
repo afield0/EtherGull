@@ -33,6 +33,22 @@ def read_ram(command, addr, size):
     return result
 
 
+def require_park_free(command, core=None):
+    """Never overwrite a live secondary's page or hand its DDR to Linux."""
+    entries = struct.unpack('<3I', read_ram(command, 0x07050074, 12))
+    states = struct.unpack('<3I', read_ram(command, 0x07051054, 12))
+    for index, (vector, state) in enumerate(zip(entries, states), 1):
+        if core is None or index >= core:
+            check(vector == 0 and state == 255, f'CPU{index} not in reset, reset into FEL')
+        else:
+            check(vector == 0x44200000+4096*index, 'run secondary cores in order after reset')
+            box = read_ram(command, vector+0xfc0, 24)
+            nonce, mpidr, control, reply, done, target = struct.unpack('<6I', box)
+            check(nonce and mpidr & 0xffffff == index and not control & 5 and
+                  reply == (nonce ^ 0xffffffff) and done == 0x45470101 and target == index,
+                  f'CPU{index} did not confirm startup, reset into FEL')
+
+
 def run(command, console, code, ddr=False, block=None, stage2=False, payload=None, sweep933=False):
     if sweep933:
         check(payload and len(code)<=0x1bf4, "933 MHz sweep requires the SRAM chain")
@@ -243,6 +259,7 @@ def main():
     if args.ddr or args.memtest or args.usb_sweep or args.stage2 or args.chain or args.boot_linux:
         check(int(match[1], 16) == 0x1922 and b"scratchpad=00068000" in version,
               "unexpected Lume ROM")
+        require_park_free(command)
     if args.usb_sweep:
         verify_ddr(command)
         usb_sweep(command)

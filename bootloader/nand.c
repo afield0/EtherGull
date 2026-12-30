@@ -32,6 +32,13 @@ static int wait_clear(volatile u32 *reg, u32 mask)
     return 0;
 }
 
+#ifdef SPI_TRIAL
+#include "spi_trial.h"
+#define CONTROL trial_control()
+#else
+#define CONTROL 0x2104
+#endif
+
 // Hardware CS, mode 0, discard echoes while sending the command.
 static int transfer(const u8 *tx, u32 count, u8 *rx, u32 length)
 {
@@ -45,7 +52,7 @@ static int transfer(const u8 *tx, u32 count, u8 *rx, u32 length)
     SPI(0x38)=count;
 #endif
     for (u32 i=0; i<count; ++i) BYTE(0x200)=tx[i];
-    SPI(8)=START|0x2104;
+    SPI(8)=START|CONTROL;
     if (!wait_clear(&SPI(8),START) || (SPI(0x1c)&255)!=length) return 0;
 #ifdef NAND_BOOT
     if (length==64) {
@@ -91,6 +98,9 @@ static int page_read(u32 page, u8 *data)
         if (!transfer((u8[]){3,8,0,0},4,data+2048,1)) return 7;
         return cache_line(0,data) ? 0 : 7;
     }
+#ifdef SPI_TRIAL
+    if (TRIAL_DMA) return trial_page(data);
+#endif
     for (u32 col=0; col<2048; col+=64)
         if (!cache_line(col,data+col)) return 7;
 #else
@@ -99,6 +109,10 @@ static int page_read(u32 page, u8 *data)
 #endif
     return 0;
 }
+
+#ifdef BOOT0_UPDATE
+#include "boot0_update.h"
+#endif
 
 static int execute(u8 *data)
 {
@@ -118,6 +132,9 @@ static int execute(u8 *data)
     return read_ubi(data,page_read);
 #endif
 #else
+#ifdef BOOT0_UPDATE
+    return boot0_request(data);
+#else
     u32 first=REG(0x44001bf8);
     if (first==~0u) return 0;
     if (first>=512 || (first&15) || data[0]!=0xef || data[1]!=0xaa ||
@@ -127,6 +144,7 @@ static int execute(u8 *data)
         if (rc) return rc;
     }
     return 0;
+#endif
 #endif
 }
 
@@ -138,7 +156,13 @@ static int with_spi(u8 *dest)
 #endif
 #ifdef NAND_BENCH
     if ((bus&0x10001) || REQUEST>3) return 0;
+#ifdef SPI_TRIAL
+    u32 rate=trial_clock();
+    if (!rate) return 0;
+    CLK=rate;
+#else
     CLK=START|(REQUEST&1);
+#endif
 #elif defined(NAND_BOOT)
     CLK=START; // 24 MHz oscillator, no PLL change
 #else
@@ -153,7 +177,15 @@ static int with_spi(u8 *dest)
         SPI(8)=0x2104;
         PULL=(pull & ~0xfffu)|0x555;
         MUX=(mux & 0xff000000)|0x333333;
+#ifdef SPI_TRIAL
+        result=0;
+        if (CLK==rate && trial_start()) {
+            result=execute(dest);
+            trial_stop();
+        }
+#else
         result=execute(dest);
+#endif
         MUX=mux;
         PULL=pull;
     }

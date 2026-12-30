@@ -11,7 +11,11 @@ typedef unsigned int u32;
 #define FACTOR (255u << 8)
 #define READY 0xb8000000u
 #define STATUS 0x45470d00u
+#ifdef FAST_BOOT
+static volatile u32 stage_status;
+#else
 volatile u32 stage_status;
+#endif
 
 static int select_source(u32 source)
 {
@@ -40,10 +44,11 @@ static int valid(u32 n)
     return n==20 || n==30 || n==42;
 }
 
-void stage1(void)
+static void configure(u32 mhz)
 {
     stage_status=STATUS+1;
-    u32 mhz=REG(0x44033bf8), old=PLL, n=mhz/24;
+    u32 old=PLL, n=mhz/24;
+#ifndef FAST_BOOT
     REG(0x44033bd0)=old;
     REG(0x44033bd4)=SOURCE;
     REG(0x44033bd8)=DIV;
@@ -51,10 +56,12 @@ void stage1(void)
     REG(0x44033be0)=REG(0x03604130);
     REG(0x44033be4)=mhz;
     REG(0x44033be8)=REG(0x44000bfc);
+    if (REG(0x44000bfc)!=0x45470500) return;
+#endif
     // PB13 controls the CPU supply on Lume. Allow only high-impedance
     // GPIO input or disabled IO, with neither internal pull selected.
     u32 mode=(REG(0x03604104)>>20)&15;
-    if (REG(0x44000bfc)!=0x45470500 || !valid(n) || n*24!=mhz ||
+    if (!valid(n) || n*24!=mhz ||
         (old & ~FACTOR)!=READY || !valid((old & FACTOR)>>8) ||
         SOURCE!=PLL_SOURCE || DIV!=0x0d ||
         (mode!=0 && mode!=15) || (REG(0x03604130)&(3u<<26))) return;
@@ -72,3 +79,20 @@ void stage1(void)
     }
     stage_status=STATUS;
 }
+
+#ifdef FAST_BOOT
+int cpu_fast(void)
+{
+    if (PLL==0xb8001400) {
+        configure(720);
+        if (stage_status!=STATUS) return 0;
+    }
+    configure(1008);
+    return stage_status==STATUS;
+}
+#else
+void stage1(void)
+{
+    configure(REG(0x44033bf8));
+}
+#endif

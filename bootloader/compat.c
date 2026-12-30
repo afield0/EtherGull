@@ -27,7 +27,11 @@ int android_unpack(const byte *p, word n, byte *tree, byte *kernel)
 {
     if (n<2048 || n>CAPACITY) return 0;
     const struct pinned *img=match(p);
-    if (!img || img->size!=n || img->crc!=~ubi_crc(p,n)) return 0;
+    if (!img || img->size!=n) return 0;
+    // Distinct kernel builds can have the same compressed length.
+    word crc=~ubi_crc(p,n);
+    while (img->kernel!=value(p+8) || img->crc!=crc || img->size!=n)
+        if (++img==known+sizeof(known)/sizeof(known[0])) return 0;
     const byte *base=p+img->dt;
     word i=0, used=0;
     while (i<sizeof(recipe)) {
@@ -39,7 +43,9 @@ int android_unpack(const byte *p, word n, byte *tree, byte *kernel)
         for (word j=0; j<literal; j++) tree[used++]=recipe[i++];
         for (word j=0; j<count; j++) tree[used++]=base[start+j];
     }
-    if (used!=DIRECT_SIZE || ~ubi_crc(tree,used)!=DIRECT_CRC) return 0;
+    if (used!=DIRECT_SIZE || CPU_LIMIT>=used || tree[CPU_LIMIT]!='4') return 0;
+    tree[CPU_LIMIT]='0'+img->cpus;
+    if (~ubi_crc(tree,used)!=img->tree_crc) return 0;
     copy_image(kernel,p+2048,img->kernel);
     return 1;
 }

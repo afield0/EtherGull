@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p out build/unpacked
+grep -qw lume_boot_secondary build/kernel/System.map
+grep -qx CONFIG_SMP=y build/kernel/.config
 cp build/kernel/arch/arm/boot/zImage out/
 cp build/br/images/rootfs.cpio.gz out/
 cmp out/rootfs.cpio.gz build/kernel/usr/initramfs_inc_data
@@ -11,6 +13,11 @@ if grep -Eq '^CONFIG_(WIRELESS|CFG80211|TOUCHSCREEN_GT9XX|AW_DRM|BACKLIGHT_WAVES
     echo "Unexpected peripheral driver enabled" >&2
     exit 1
 fi
+# The factory monitor must remain responsible for CPU startup under U-Boot.
+test "$(fdtget out/lume.dtb /psci method)" = smc
+for cpu in 0 1 2 3; do
+    test "$(fdtget out/lume.dtb "/cpus/cpu@$cpu" enable-method)" = psci
+done
 test "$(fdtget -tx out/lume.dtb /memory@40000000 reg)" = "0 40000000 0 8000000"
 test "$(fdtget out/lume.dtb "$(fdtget out/lume.dtb /__symbols__ twi5)/gt9xx" status)" = disabled
 for key in SPI_SPIDEV AW_SPI_NG AW_SERIAL_CONSOLE GPIO_CDEV BLK_DEV_INITRD RD_GZIP; do

@@ -431,10 +431,12 @@ void stage1(void)
     }
 #endif
     initialize(0);
-#ifdef DDR933
+#if defined(DDR933) || defined(FAST_BOOT)
     if (stage_status!=0x45470400) return;
     uart_puts("DDR3 933 MHz\r\n");
     initialize(1);
+#ifdef DDR933
     if (stage_status==0x45470400) stage_status=0x45470422;
+#endif
 #endif
 }

@@ -24,6 +24,7 @@ mkdir -p build/modules/usr/bin
 make -C "$br" -j8 BR2_ROOTFS_OVERLAY="$PWD/firmware/overlay $PWD/build/modules"
 KERNEL_SRC="$PWD/build/sdk/kernel/linux-5.10-origin"
 export KERNEL_SRC ARCH=arm BSP_TOP=bsp/ CROSS_COMPILE="$br/host/opt/ext-toolchain/bin/arm-linux-"
-make -C "$KERNEL_SRC" O="$PWD/build/kernel" -j8 zImage
+make -C "$KERNEL_SRC" O="$PWD/build/kernel" -j8 "CFLAGS_platsmp.o=-include $PWD/bootloader/lume_smp.h" zImage
 scripts/dtb.sh
 scripts/package.sh
+python3 -B bootloader/bundle.py

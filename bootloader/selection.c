@@ -87,10 +87,15 @@ int select_kernel(byte *scratch, byte *tree, byte *kernel)
 {
     int n=sd_override(scratch);
     if (unpack(scratch,n,SD_DEV,tree,kernel)) return SD_DEV;
+#ifndef SD_ONLY
     n=nand_bundle(scratch);
+#ifdef DDR_SELECTOR
+    if (n>0) uart_puts("NAND payload read\r\n");
+#endif
     if (unpack(scratch,n,INSTALLED,tree,kernel)) return INSTALLED;
 #ifdef PINNED_ANDROID
     if (n>0 && android_unpack(scratch,n,tree,kernel)) return INSTALLED;
+#endif
 #endif
     return 0;
 }

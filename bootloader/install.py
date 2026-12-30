@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import time
 
-from fel_test import check, run, read_ram
+from fel_test import check, run, read_ram, require_park_free
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/bootloader'
@@ -70,26 +70,66 @@ def audit(command, reference, backup):
     print('Installed boot image verified', len(captured), hashlib.sha256(captured).hexdigest())
 
 
+def cpu_snapshot(command):
+    base = 0x4b000
+    code = (OUT/'cpu-snapshot.bin').read_bytes()
+    check(0 < len(code) <= 0xb80 and len(code)%4 == 0, 'invalid snapshot helper')
+    saved = read_ram(command, base, 4096)
+    try:
+        upload(command, base, code.ljust(4096, b'\0'))
+        command('exe', hex(base))
+        data = read_ram(command, base+0xb80, 128)
+        check(struct.unpack_from('<I', data, 124)[0] == 0x45471000, 'snapshot failed')
+        values = struct.unpack_from('<12I', data)
+        print(f'MPIDR {values[0]:#010x}')
+        addresses = [0x07050070+i*4 for i in range(4)] + [0x09010060+i*4 for i in range(4)]
+        for address, value in zip(addresses+[0x090100c8, 0x090100f8, 0x090100fc], values[1:]):
+            print(f'{address:#010x} {value:#010x}')
+    finally:
+        upload(command, base, saved)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', required=True)
     parser.add_argument('--tool', default='sunxi-fel')
     parser.add_argument('--sudo', action='store_true')
-    parser.add_argument('action', choices=['init', 'init933', 'identify', 'backup', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench', 'cpu-clock', 'performance'])
+    parser.add_argument('action', choices=['init', 'init933', 'identify', 'backup', 'rehearse', 'audit', 'select', 'boot-selected', 'nand-bench', 'cpu-clock', 'cpu-snapshot', 'secondary', 'boot-smp', 'performance'])
+    parser.add_argument('--core', type=int, choices=[1,2,3])
     parser.add_argument('--backup', type=Path)
     parser.add_argument('--expect', choices=['sd','nand'], help='fail if selection differs')
     parser.add_argument('--console', help='optional read-only console for selection timing')
     parser.add_argument('--reference', type=Path, help='known installed boot.img to compare')
     parser.add_argument('--workload', choices=['ram','nand','sd'])
+    parser.add_argument('--spi-mhz', type=int, choices=[24,48,60,80,96,100])
+    parser.add_argument('--fast', action='store_true', help='use the cached selector or NAND handoff')
+    parser.add_argument('--ddr-selector', action='store_true', help='test the embedded DDR selector via FEL')
+    parser.add_argument('--dma', action='store_true')
+    parser.add_argument('--tuned', action='store_true', help='use bench Lume 100 MHz sample tap')
     parser.add_argument('--cache', action='store_true')
     parser.add_argument('--mhz', type=int, choices=[480,720,1008])
     args = parser.parse_args()
+    if args.ddr_selector and not (args.fast and args.action=='select' and args.reference and args.expect=='nand'):
+        parser.error('--ddr-selector requires select --fast --expect nand --reference')
+    if (args.action=='secondary') != (args.core is not None):
+        parser.error('secondary requires --core')
+    if args.fast and args.action not in ('select', 'boot-selected'):
+        parser.error('--fast requires select or boot-selected')
+    if args.spi_mhz or args.dma or args.tuned:
+        if not (args.action=='performance' and args.workload=='nand' and args.cache and args.spi_mhz):
+            parser.error('SPI trials require performance --workload nand --cache --spi-mhz')
+        if args.tuned and args.spi_mhz!=100:
+            parser.error('--tuned requires 100 MHz')
     if (args.action == 'cpu-clock') != (args.mhz is not None):
         parser.error('cpu-clock and --mhz must be used together')
     if args.expect and args.action not in ('select', 'boot-selected'):
         parser.error('--expect requires select or boot-selected')
-    if args.action == 'boot-selected' and (args.expect != 'sd' or not args.console):
-        parser.error('boot-selected requires --expect sd and --console')
+    if args.action == 'boot-selected':
+        if args.fast:
+            if args.expect != 'nand' or not args.reference or not args.console:
+                parser.error('fast boot requires --expect nand, --reference and --console')
+        elif args.expect != 'sd' or not args.console:
+            parser.error('boot-selected requires --expect sd and --console')
     check(re.fullmatch(r'[0-9]{1,3}:[0-9]{1,3}', args.device), 'expected USB bus:device')
 
     def command(*words):
@@ -100,6 +140,11 @@ def main():
     print(version.decode().strip(), flush=True)
     check(re.search(rb'AWUSBFEX soc=0*1922\b', version) and b'scratchpad=00068000' in version,
           'unexpected FEL ROM')
+    if args.action == 'cpu-snapshot':
+        cpu_snapshot(command)
+        return
+    if args.action != 'secondary':
+        require_park_free(command)
     if args.action == 'init933':
         import serial
         check(args.console, 'init933 requires --console')
@@ -119,6 +164,16 @@ def main():
                                  (0x44000bfc, 0xffffffff, 0x45470500)]:
         check(int.from_bytes(read_ram(command, addr, 4), 'little') & mask == expected,
               'run init in a fresh FEL session first')
+    if args.action == 'boot-smp':
+        from smp_boot import boot
+        check(args.console, 'boot-smp requires --console')
+        boot(command, read_ram, upload, args.console)
+        return
+    if args.action == 'secondary':
+        require_park_free(command, args.core)
+        from core_test import start
+        start(command, read_ram, upload, OUT, args.core, check)
+        return
     if args.action == 'performance':
         from performance import measure
         measure(command, read_ram, upload, ROOT, OUT, args, check)
@@ -153,17 +208,25 @@ def main():
         from nand_timing import benchmark
         benchmark(command, read_ram, upload, OUT, args.reference, args.console, check)
         return
+    selector = 0x440b0000 if args.fast else 0x44010000
     if args.action == 'select':
-        code = (OUT/'select.bin').read_bytes()
+        code = (OUT/('fast-select.bin' if args.fast else 'select.bin')).read_bytes()
+        if args.ddr_selector:
+            code = (OUT/'ddr-media.bin').read_bytes()
+            check((OUT/'ddr-selector.bin').read_bytes().count(code)==1, 'selector not embedded')
         check(0 < len(code) < 0x2ff8, 'invalid selection helper')
-        upload(command, 0x44010000, code)
+        # Both selectors overwrite the same staged payloads. Invalidate any
+        # earlier boot-selected authorization before running either helper.
         upload(command, 0x44012ffc, bytes(4))
+        if args.fast:
+            upload(command, selector+0x2ffc, bytes(8))
+        upload(command, selector, code)
         start = time.monotonic()
         if args.console:
             import serial
             with serial.Serial(args.console, 115200, timeout=0.25, exclusive=True) as port:
                 port.reset_input_buffer()
-                command('exe', '0x44010000')
+                command('exe', hex(selector))
                 log = b''
                 while time.monotonic()-start < 150:
                     part = port.read(256)
@@ -178,11 +241,14 @@ def main():
                         break
 
         else:
-            command('exe', '0x44010000')
+            command('exe', hex(selector))
             time.sleep(120)  # Keep FEL idle while the CPU is busy with PIO.
     if args.action in ('select', 'boot-selected'):
-        status, = struct.unpack('<I', read_ram(command, 0x44012ffc, 4))
+        status, = struct.unpack('<I', read_ram(command, selector+0x2ffc, 4))
         if args.action == 'select':
+            if args.fast:
+                ticks, = struct.unpack('<I', read_ram(command, selector+0x4000, 4))
+                print(f'Cached selector {ticks/24e6:.4f}s')
             print(f'Selection returned {status:#x} in {time.monotonic()-start:.2f}s', flush=True)
         check(status in (0x45470b01,0x45470b02), 'no valid image')
         dev = status == 0x45470b01
@@ -195,6 +261,8 @@ def main():
             check(ref.startswith(b'ANDROID!'), 'invalid Android reference')
             size, = struct.unpack_from('<I', ref, 8)
             kernel = ref[2048:2048+size]
+            from compat import android_tree
+            tree = android_tree(tree, kernel)
         else:
             kernel = (ROOT/'out/zImage').read_bytes()
         from linux_handoff import validate
@@ -209,12 +277,35 @@ def main():
             import serial
             from launch import ENTRY as launcher, preflight, enter
             preflight(command, read_ram, selected=True)
+            if args.fast:
+                import zlib
+                entry = 0x440c0000
+                code = (OUT/'fast-boot.bin').read_bytes()
+                check(0 < len(code) < 0x2ff8 and len(code)%4 == 0, 'bad fast launcher')
+                check(read_ram(command, 0x02002f00, 8) == bytes(8), 'SPI0 is busy')
+                expected = struct.pack('<4I', len(tree), zlib.crc32(tree), len(kernel), zlib.crc32(kernel))
+                upload(command, entry+0x4000, expected)
+                upload(command, entry, code)
+                upload(command, selector+0x2ffc, bytes(4))
+                quiet = b' loglevel=4 maxcpus=' in tree
+                filename = 'quiet-nand-serial.log' if quiet else 'fast-nand-serial.log'
+                with serial.Serial(args.console, 115200, timeout=0.2, exclusive=True) as port:
+                    enter(command, port, filename, entry=entry,
+                          evidence=b'FEL / NAND verified', quiet_nand=quiet)
+                if quiet:
+                    print('Quiet NAND login confirmed. Check dmesg and CPU online state separately.')
+                elif b'maxcpus=4 ' in tree:
+                    from smp_boot import check_smp
+                    check_smp((OUT/filename).read_bytes())
+                    print('Verified native four-core NAND boot from FEL')
+                return
             code = (OUT/'launch.bin').read_bytes()
             check(0 < len(code) <= 0xbf8 and len(code) % 4 == 0, 'bad launcher')
             # Preserve FDT property size and distinguish rehearsal from installed NAND.
             tag = b'ethergull_source=nand-sd'
             check(tree.count(tag) == 1, 'unexpected source tag')
-            tree = tree.replace(tag, b'ethergull_source=fel-sd ')
+            tree = tree.replace(tag, b'ethergull_source=fel-sd ').replace(
+                b' loglevel=4 maxcpus=', b' loglevel=7 maxcpus=')
             with serial.Serial(args.console, 115200, timeout=0.2, exclusive=True) as port:
                 upload(command, launcher, code)
                 upload(command, 0x43000000, tree)

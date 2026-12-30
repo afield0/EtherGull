@@ -3,6 +3,7 @@
 """Pin accepted local Android v2 images and generate a compact direct DTB recipe."""
 import argparse
 import difflib
+import hashlib
 import struct
 import zlib
 from pathlib import Path
@@ -29,10 +30,22 @@ def recipe(base, direct):
     return out
 
 
+def android_tree(direct, kernel):
+    # Older pinned kernels predate the native CPU method. Keep their boot
+    # limit at one CPU without changing the size of the DTB or its recipe.
+    if direct.count(b'maxcpus=4 ') != 1:
+        raise ValueError("missing unique production CPU limit")
+    # The installed build 27 also carries the native T153 SMP entry.
+    native27 = 'f0b0b66ddda4cb411ee6d4aa5f8ddcb468a5fc5a08c2821b275640720e9676d6'
+    if kernel != (ROOT/'out/zImage').read_bytes() and hashlib.sha256(kernel).hexdigest()!=native27:
+        return direct.replace(b'maxcpus=4 ', b'maxcpus=1 ')
+    return direct
+
+
 def generate(paths, dest):
     base = (ROOT/'out/lume.dtb').read_bytes()
     direct = (ROOT/'build/bootloader/nand.dtb').read_bytes()
-    lines = ['static const struct pinned { word size, crc, kernel, dt; } known[] = {']
+    lines = ['static const struct pinned { word size, crc, kernel, dt, cpus, tree_crc; } known[] = {']
     for path in paths:
         data = path.read_bytes()
         size, _, ram, _, second, _, _, page, version = struct.unpack_from('<9I', data, 8)
@@ -40,10 +53,12 @@ def generate(paths, dest):
         if (data[:8]!=b'ANDROID!' or (ram,second,page,version)!=(0,0,2048,2) or
                 len(data)>80*126976 or data[offset:offset+len(base)]!=base):
             raise ValueError(f'unsupported Android layout or board DTB: {path}')
-        validate(data[page:page+size],direct)
-        lines.append(f'    {{{len(data)},0x{zlib.crc32(data):08x}u,{size},{offset}}},')
+        tree = android_tree(direct, data[page:page+size])
+        validate(data[page:page+size],tree)
+        cpus = 4 if tree == direct else 1
+        lines.append(f'    {{{len(data)},0x{zlib.crc32(data):08x}u,{size},{offset},{cpus},0x{zlib.crc32(tree):08x}u}},')
     lines += ['};', f'#define BASE_SIZE {len(base)}', f'#define DIRECT_SIZE {len(direct)}',
-              f'#define DIRECT_CRC 0x{zlib.crc32(direct):08x}u',
+              f'#define CPU_LIMIT {direct.index(b"maxcpus=4 ")+8}',
               'static const byte recipe[] = {'+', '.join(map(str,recipe(base,direct)))+'};']
     dest.write_text('\n'.join(lines)+'\n')
 

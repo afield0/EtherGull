@@ -20,6 +20,7 @@ kernel, tree = 0x43100000, 0x43000000
 
 def run(disk, bad):
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    cpu.mem_map(0x07090000,4096)
     cpu.mem_map(0x40000, 65536)
     cpu.mem_map(tree, 0xc00000)
     disk.seek(8192)

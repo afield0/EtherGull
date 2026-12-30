@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Isolated FEL experiments. No ROM calls or DMA while the MMU is enabled.
+// Isolated FEL experiments. Only the SPI trial uses DMA, into uncached RAM.
 #include "selection.h"
 #include "uart.h"
 #define REG(a) (*(volatile word *)(a))
+#ifdef SPI_TRIAL
+#include "spi_trial.h"
+#define ARG REG(TRIAL_BASE+0x2ff8)
+#else
 #define ARG REG(0x44082ff8)
+#endif
 #define OUT ((volatile word *)0x44084000)
 #define COUNT (2u*1024*1024)
 #define OK 0x45470e00
@@ -68,6 +73,9 @@ void stage1(void)
     stage_status=OK+1;
     word s=control(), arg=ARG;
     if (REG(0x44000bfc)!=0x45470500 || (s&0x30000005) || arg>5) return;
+#ifdef SPI_TRIAL
+    if (arg!=3) return;
+#endif
     OUT[0]=s;
     OUT[7]=REG(0x03130004);
     OUT[8]=REG(0x0313001c);
@@ -81,6 +89,9 @@ void stage1(void)
             word attr=0;
             if (i==0x20 || i==0x26 || i==0x36 || i==0x40)
                 attr=0x10416; // shared Device, XN
+#ifdef SPI_TRIAL
+            if (i==0x30) attr=0x10416; // DMA0
+#endif
             if (i>=0x400 && i<0x480)
                 attr=i==0x441 ? 0x1412 : 0x1140e; // NC table, WBWA DDR
             table[i]=attr ? (i<<20)|attr : 0;

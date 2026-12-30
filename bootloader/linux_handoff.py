@@ -17,7 +17,7 @@ LIMIT = 0x43c00000
 # without PSCI or OP-TEE nodes. FEL boots have no resident monitor.
 ARGS = (
     "earlycon=uart8250,mmio32,0x02600000 console=ttyAS0,115200 clk_ignore_unused "
-    "rdinit=/init mem=128M cma=8M loglevel=7 maxcpus=1 cpuidle.off=1 cpufreq.off=1 "
+    "rdinit=/init mem=128M cma=8M loglevel=7 maxcpus=4 cpuidle.off=1 cpufreq.off=1 "
     "initcall_blacklist=sunxi_l3_cache_partition_init"
 )
 
@@ -40,10 +40,13 @@ def tool(name):
     return str(local) if local.is_file() else shutil.which(name) or name
 
 
-def prepare(source="fel"):
+def prepare(source="fel", *, quiet_nand=True):
     filenames = {"fel":"fel.dtb", "sd":"linux.dtb", "nand":"nand.dtb",
                  "nand-sd":"dev.dtb", "fel-sd":"felsd.dtb"}
     args = ARGS + " ethergull_source=" + source
+    # Keep verbose evidence for the FEL diagnostic routes.
+    if source in ("sd", "nand-sd") or (source == "nand" and quiet_nand):
+        args = args.replace("loglevel=7 ", "loglevel=4 ")
     # Reuse the existing RAM boot manifest verification and staging bounds.
     stage = runpy.run_path(str(ROOT / "scripts/stage-ram.py"))
     (dt_addr, tree), (kernel_addr, kernel) = stage["images"]()
@@ -78,9 +81,16 @@ def prepare(source="fel"):
         put("-d", "/__symbols__", "CPU_SLEEP", "CLUSTER_SLEEP")
         for index in range(4):
             cpu = f"/cpus/cpu@{index}"
-            put("-d", cpu, "enable-method", "cpu-idle-states")
-            if index:
-                put("-t s", cpu, "status", "disabled")
+            put("-d", cpu, "cpu-idle-states")
+            put("-t s", cpu, "enable-method", "ethergull,t153-smp")
+            put("-t s", cpu, "status", "okay")
+            check(get(cpu, "enable-method") == "ethergull,t153-smp" and
+                  get(cpu, "status") == "okay", f"bad CPU configuration: {cpu}")
+        # Direct boot has no firmware to synchronize the virtual counters.
+        check(get("/timer_arch", "compatible") == "arm,armv7-timer", "unexpected timer")
+        prop = "arm,cpu-registers-not-fw-configured"
+        put("", "/timer_arch", prop)
+        check(get("/timer_arch", prop) == "", "physical timer property missing")
         put("-p -t s", "/chosen", "bootargs", args)
         check(get("/chosen", "bootargs") == args, "bootargs missing")
         check("psci" not in get("/").splitlines(), "PSCI still present")

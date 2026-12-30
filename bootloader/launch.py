@@ -32,10 +32,15 @@ def preflight(command, read_ram, *, selected=False):
     check(word(0x02003304) == 0x01000100, "unexpected USB0 configuration")
 
 
-def reached_login(output):
+def reached_login(output, *, quiet_nand=False):
     # A watchdog fallback to factory boot can also present an EtherGull login.
     marker = output.find(b"EtherGull Linux entry=43100000 dtb=43000000")
-    cmdline = output.find(b"Kernel command line: earlycon=uart8250", marker)
+    if quiet_nand:
+        if not 0 <= output.find(b"FEL / NAND verified") < marker:
+            return False
+        cmdline = output.find(b"EtherGull link screen starting", marker)
+    else:
+        cmdline = output.find(b"Kernel command line: earlycon=uart8250", marker)
     login = output.find(b"ethergull login:", cmdline)
     return (0 <= marker < cmdline < login and
             not any(token in output for token in (b"HELLO! BOOT0", b"U-Boot 20", b"Kernel panic")))
@@ -61,29 +66,47 @@ def boot(command, read_ram, console):
     enter(command, console)
 
 
-def enter(command, console, filename="linux-serial.log"):
+def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidence=None, quiet_nand=False):
     console.reset_input_buffer()
     log = OUT / filename
     with log.open("wb") as capture:
         try:
-            command("exe", hex(ENTRY))
+            start = time.monotonic()
+            command("exe", hex(entry))
         except subprocess.SubprocessError as error:
             # The last USB transaction can lose its ACK on controller reset.
             print(f"FEL disconnected during launch ({error}). Checking UART.", flush=True)
         deadline = time.monotonic() + 75
         console.timeout = 0.2
         output = bytearray()
+        login_seen = False
         while time.monotonic() < deadline:
             part = console.read(console.in_waiting or 1)
             if not part:
                 continue
             capture.write(part)
             capture.flush()
+            before = len(output)
             output.extend(part)
-            if b"ethergull login:" in output or b"Kernel panic" in output:
+            for marker in (b"FEL fast selection", b"FEL / NAND verified", b"EtherGull Linux entry=",
+                           b"Linux version ", b"EtherGull link screen starting", b"ethergull login:",
+                           b"EtherGull Ethernet devices present", b"EtherGull backlight at ",
+                           b"EtherGull carrier at "):
+                if output.find(marker, max(0, before-len(marker)+1)) >= 0:
+                    print(f"{time.monotonic()-start:.3f}s {marker.decode()}", flush=True)
+            if not login_seen and b"ethergull login:" in output:
+                login_seen = True
+                # Bound the wait on disconnected ports after a successful boot.
+                deadline = min(deadline, time.monotonic() + 12)
+            if b"Kernel panic" in output or (login_seen and
+                    (not evidence or (b"EtherGull carrier at " in output and
+                                      b"EtherGull backlight at " in output))):
                 tail = console.read(4096)
                 capture.write(tail)
                 output.extend(tail)
                 break
     print(output[-800:].decode(errors="replace"))
-    check(reached_login(output), f"boot unconfirmed, inspect {log}")
+    if evidence:
+        check(0 <= output.find(evidence) < output.find(b"EtherGull Linux entry="),
+              f"missing boot source evidence, inspect {log}")
+    check(reached_login(output, quiet_nand=quiet_nand), f"boot unconfirmed, inspect {log}")

@@ -73,6 +73,12 @@ cache_run:
     isb
     ldr r11,[sp,#4]
     orr r1,r11,#5
+#ifdef DDR_SELECTOR
+    /* The SRAM caller invalidated I-cache after verifying the copy.
+     * Fetch the DDR workload through I-cache even on a cold ROM path.
+     * The original control word in r11 restores the entry state. */
+    orr r1,r1,#0x1000
+#endif
     mcr p15,0,r1,c1,c0,0
     isb
     bl workload

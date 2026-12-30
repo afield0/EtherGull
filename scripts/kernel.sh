@@ -31,7 +31,7 @@ cp "$board/buildroot_linux_defconfig" "$obj/.config"
     -d INPUT_TOUCHSCREEN -d TOUCHSCREEN_GSLX680NEW -d AW_INPUT_SENSORINIT \
     -d AIC8800_WLAN_SUPPORT -d AIC8800_BTLPM_SUPPORT
 make -C "$k" O="$obj" olddefconfig
-make -C "$k" O="$obj" -j8 zImage modules
+make -C "$k" O="$obj" -j8 "CFLAGS_platsmp.o=-include $PWD/bootloader/lume_smp.h" zImage modules
 mkdir -p "$root/build/modules/lib/modules"
 "${CROSS_COMPILE}strip" --strip-debug "$obj/bsp/drivers/stmmac/sunxi-stmmac.ko" \
     -o "$root/build/modules/lib/modules/sunxi-stmmac.ko"

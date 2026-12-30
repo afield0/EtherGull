@@ -159,7 +159,7 @@ $(OUT)/permanent.bin: $(OUT)/permanent.elf image.py
 .PHONY: permanent
 permanent: $(OUT)/permanent.bin
 	$(PYTHON) -B image.py verify $<
-	$(PYTHON) -B bundle.py
+	$(PYTHON) -B bundle.py $(if $(filter 0,$(QUIET_NAND)),--no-quiet-nand)
 
 .PHONY: test-selection
 test-selection: permanent
@@ -243,3 +243,112 @@ $(OUT)/chain933.bin: fel.S ddr.c chain.c uart.c uart.h fel.ld Makefile $(OUT)/st
 .PHONY: test-performance
 test-performance: performance
 	$(PYTHON) -B test_performance.py $(OUT) $(NM)
+
+.PHONY: spi-trial
+spi-trial: compatibility
+	$(CC) $(DIRECT_FLAGS) -DNAND_BOOT -DNAND_BENCH -DPERF_LAUNCH -DSPI_TRIAL -DPINNED_ANDROID -I$(OUT) \
+	    -Wl,--defsym,spi_trial=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
+	    fel.S performance.c cache.S uart.c spi_trial.c sd.c selection.c compat.c nand.c -o $(OUT)/spi-trial.elf
+	$(OBJCOPY) -O binary $(OUT)/spi-trial.elf $(OUT)/spi-trial.bin
+
+.PHONY: test-spi-trial
+test-spi-trial: spi-trial
+	$(PYTHON) -B test_spi_trial.py $(OUT) $(NM)
+
+FAST_FLAGS := $(DIRECT_FLAGS) -DFAST_BOOT -DNAND_BOOT -DNAND_BENCH -DPERF_LAUNCH -DSPI_TRIAL -DPINNED_ANDROID -I$(OUT)
+FAST_MEDIA := fast.c cache.S spi_trial.c sd.c selection.c compat.c nand.c
+.PHONY: fast
+fast: compatibility
+	$(CC) $(FAST_FLAGS) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c linux-entry.S uart.c $(FAST_MEDIA) -o $(OUT)/fast.elf
+	$(OBJCOPY) -O binary $(OUT)/fast.elf $(OUT)/fast.raw
+	$(PYTHON) -B image.py pack $(OUT)/fast.raw $(OUT)/fast.bin
+	$(CC) $(FAST_FLAGS) -Wl,--defsym,fast_select_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
+	    fel.S rehearse_selection.c uart.c $(FAST_MEDIA) -o $(OUT)/fast-select.elf
+	$(OBJCOPY) -O binary $(OUT)/fast-select.elf $(OUT)/fast-select.bin
+
+.PHONY: test-psci
+test-psci: | $(OUT)
+	$(CC) $(CFLAGS) -c psci.c -o $(OUT)/psci.o
+	test -z "$$($(NM) -u $(OUT)/psci.o)"
+	cc -std=c11 -Wall -Wextra -Werror -O2 psci.c test_psci.c -o $(OUT)/test-psci
+	$(OUT)/test-psci
+
+.PHONY: test-fast
+test-fast: fast
+	$(PYTHON) -B test_fast.py $(OUT) $(NM)
+
+.PHONY: test-panel
+test-panel: | $(OUT)
+	cc -std=c11 -Wall -Wextra -Werror test_panel.c -o $(OUT)/test-panel
+	$(OUT)/test-panel
+
+.PHONY: fast-boot
+fast-boot: fast
+	$(CC) $(FAST_FLAGS) -DFEL_REHEARSAL -Wl,--defsym,fast_boot_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
+	    fel.S boot_sd.c linux-entry.S uart.c $(FAST_MEDIA) -o $(OUT)/fast-boot.elf
+	$(OBJCOPY) -O binary $(OUT)/fast-boot.elf $(OUT)/fast-boot.bin
+
+.PHONY: test-fast-boot
+test-fast-boot: fast-boot
+	$(PYTHON) -B test_reload.py $(OUT) $(NM)
+
+.PHONY: test-secondary
+test-secondary: cpu-snapshot | $(OUT)
+	$(CC) $(CFLAGS) -nostdlib -static -Wl,--build-id=none,-T,probe.ld secondary.S -o $(OUT)/secondary.elf
+	$(OBJCOPY) -O binary $(OUT)/secondary.elf $(OUT)/secondary.bin
+	$(PYTHON) -B test_secondary.py $(OUT) $(NM)
+
+.PHONY: cpu-snapshot
+cpu-snapshot: | $(OUT)
+	$(CC) $(DIRECT_FLAGS) -Wl,--defsym,snapshot_launch=1,-T,fel.ld fel.S cpu_snapshot.c -o $(OUT)/cpu-snapshot.elf
+	$(OBJCOPY) -O binary $(OUT)/cpu-snapshot.elf $(OUT)/cpu-snapshot.bin
+
+.PHONY: test-release
+test-release: test-secondary
+	$(CC) $(DIRECT_FLAGS) -Wl,--defsym,core_launch=1,-T,fel.ld fel.S release.c -o $(OUT)/release.elf
+	$(OBJCOPY) -O binary $(OUT)/release.elf $(OUT)/release.bin
+	$(PYTHON) -B test_release.py $(OUT)
+
+.PHONY: fast-card
+fast-card: | $(OUT)
+	$(CC) $(DIRECT_FLAGS) -DFAST_BOOT -DNAND_BOOT -DSD_ONLY -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c $(DIRECT) fast.c cache.S selection.c -o $(OUT)/fast-card.elf
+	$(OBJCOPY) -O binary $(OUT)/fast-card.elf $(OUT)/fast-card.raw
+	$(PYTHON) -B image.py pack $(OUT)/fast-card.raw $(OUT)/fast-card.bin
+	$(PYTHON) -B bundle.py --standalone
+
+# The actual image under test must have been built with build-standalone-sd.sh --fast.
+.PHONY: test-fast-card
+test-fast-card:
+	$(PYTHON) -B test_fast_card.py $(OUT) $(NM)
+
+# Explicit FEL-only helper. Never linked into a ROM image or a read-only probe.
+.PHONY: boot0-update
+boot0-update: | $(OUT)
+	$(CC) $(CFLAGS) -ffunction-sections -fno-inline -DBOOT0_UPDATE -nostdlib -static \
+	    -Wl,--build-id=none,--gc-sections,--defsym,update_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
+	    fel.S nand.c selection.c -o $(OUT)/boot0-update.elf
+	$(OBJCOPY) -O binary $(OUT)/boot0-update.elf $(OUT)/boot0-update.bin
+
+# Experimental SRAM -> DDR boot image. Use an explicit set of pins to keep
+# the running NAND kernel eligible for four-core boot across OS rebuilds.
+.PHONY: ddr-selector test-ddr-selector
+ddr-selector: | $(OUT)
+	test -s "$(PINS)/compat_data.h"
+	$(CC) -I"$(PINS)" $(FAST_FLAGS) -DDDR_SELECTOR \
+	    -Wl,--defsym,fast_select_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
+	    fel.S rehearse_selection.c uart.c $(FAST_MEDIA) -o $(OUT)/ddr-media.elf
+	$(OBJCOPY) -O binary $(OUT)/ddr-media.elf $(OUT)/ddr-media.bin
+	$(CC) $(FAST_FLAGS) -Wa,-I$(OUT) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c \
+	    linux-entry.S uart.c ddr_selector.c ddr_selector.S -o $(OUT)/ddr-selector.elf
+	$(OBJCOPY) -O binary $(OUT)/ddr-selector.elf $(OUT)/ddr-selector.raw
+	$(PYTHON) -B image.py pack $(OUT)/ddr-selector.raw $(OUT)/ddr-selector.bin
+
+test-ddr-selector: ddr-selector
+	$(PYTHON) -B test_fast.py $(OUT) $(NM) ddr-selector
+	$(PYTHON) -B test_ddr_media.py $(OUT) $(NM) "$(PINS)"
+
+.PHONY: test-fel-reset
+test-fel-reset: test-ddr-selector
+	$(CC) $(ARCH) -Wa,-I$(OUT) -c fel_reset.S -o $(OUT)/fel-reset.o
+	$(OBJCOPY) -j .text -O binary $(OUT)/fel-reset.o $(OUT)/fel-reset.bin
+	$(PYTHON) -B test_fel_reset.py $(OUT)

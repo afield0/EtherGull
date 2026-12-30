@@ -87,6 +87,11 @@ def exercise(sd, expected, fault="", volume=installed, expected_kernel=kernel):
         assert z[:len(expected_kernel)] == expected_kernel
         name = "dev.dtb" if result == 1 else "nand.dtb"
         tree = (build/"bootloader"/name).read_bytes()
+        if result == 12 and expected_kernel != kernel:
+            tree = tree.replace(b"maxcpus=4 ", b"maxcpus=1 ")
+            assert b"maxcpus=1 " in tree
+        else:
+            assert b"maxcpus=4 " in tree
         assert dt[:len(tree)] == tree
         assert (b"ethergull_source=nand-sd\0" if result == 1 else b"ethergull_source=nand\0") in tree
     else:
