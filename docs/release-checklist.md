@@ -5,21 +5,23 @@ Target a microSD-first public beta for the Luckfox Lume. Keep the NAND installer
 ## Release work
 
 1. [x] Review, commit and push the current firmware, GPL loader, build scripts and documentation.
-2. [ ] Run a 24–48 hour soak on the final NAND image. Record uptime, temperatures, display activity, memory checks, watchdog, Ethernet counters and kernel warnings. The earlier 9 h 50 min run used a different build.
+2. [ ] Run a 24–48 hour soak on the final NAND image. Record uptime, temperatures, display activity, memory checks, watchdog, Ethernet counters and kernel warnings. A [24-hour monitor](../tests/bench/README.md#soak-monitoring) started on NAND build `73671049` on 2026-12-30. It is separate from final candidate qualification.
 3. [x] Build and test Linux 6.18, the GPL loaders and the complete microSD image without the Luckfox SDK, private images or board backups.
-4. [ ] Replace the development ID with a release version and source revision. Package the compressed card image, checksums, corresponding source, build instructions and dependency notices. Check for private keys and board-specific data. Add automated build and test coverage.
-5. [ ] Develop a USB FEL installer that works without UART, identifies supported boards, verifies backups and checks every write. Test factory restoration and interrupted updates before publishing a NAND installation kit.
+4. [x] Build [versioned card candidates](card-release.md) with source, dependency notices, compressed images and checksums. The local 0.1.0-rc1 build from `0a356c74` passed ARM tests and checks for private keys and personal configuration. A GitHub Actions workflow runs the clean build and tests.
+5. [ ] Finish the NAND installer. The [USB-only rehearsal](../bootloader/README.md#usb-only-boot-backup-and-update-rehearsal) passed on an already migrated Lume. Test the actual USB write, factory migration, restoration and interrupted updates on recovery hardware before publishing a NAND kit.
 6. [ ] Complete hardware validation below, reconcile documentation and wiring instructions, tag the tested commit and publish release notes with known limitations.
 
 ## Hardware validation
 
-- [ ] Repeat SD and NAND starts with the exact release artifacts. Three [card-free starts](../experimental/lume/README.md#sdk-free-nand-validation) passed on the SDK-free NAND build from `ac3c0c3`.
-- [ ] Run 50 consecutive PoE cold starts and record failures or retries.
-- [ ] Exercise cable removal and reconnection, DHCP failure, missing gateway and Internet outage.
-- [ ] Verify Silent mode with an independent packet capture.
-- [ ] Check missing and malformed card configuration, default Active mode and card-key SSH access.
+- [ ] Repeat SD and NAND starts with the exact release artifacts. RC1 passed six simulated network cases and the live checks with its kernel running in RAM. The SD boot path still needs a physical card.
+- [x] Run 50 consecutive PoE cold starts. All 50 passed on NAND `73671049` with zero DDR or SD retries. See the [timings](../experimental/lume/README.md#port-selection-build).
+- [x] Exercise carrier loss and reconnection by lowering and raising the PC’s USB adapter. The LCD service and active tests moved to eth0. The [fixture](../tests/bench/) covered no DHCP, no gateway, no DNS, HTTP redirect and unreachable public ping targets.
+- [x] Verify Silent mode with an independent [wire capture](../tests/bench/README.md#capture-and-repeated-boots). Using the NAND kernel over FEL with both links enabled, the PC saw zero incoming frames and zero drops in 120 seconds (74.7 s linked on eth1). Both MAC transmit counters stayed at zero. The board received LLDP and CDP. An Active control produced six IPv4 frames.
+- [x] Confirm card-free Active on the installed NAND system. Exercise missing, malformed and oversized files with a synthetic card.
+- [ ] Check physical card detection, invalid profiles, Silent and Development startup and card-key SSH access.
 - [x] Check non-PoE DHCP, SLAAC, LLDP, CDP, DNS and simulated connectivity on the [isolated bench](../tests/bench/) with eth0 disabled and PoE power.
-- [ ] Confirm public Internet and verified HTTPS on the non-PoE jack alone. Gigabit carrier passed with both jacks linked. Check LCD and network port selection after failover.
+- [x] Confirm public Internet and verified HTTPS on the non-PoE jack alone. RC1 booted over FEL with eth0 down. Both public pings showed zero loss, portal NONE and HTTPS PASS through the [restricted uplink](../tests/bench/README.md#optional-public-internet-test). The PoE port transmitted zero packets.
+- [x] Exercise Ed25519 login as `gull` and passwordless sudo on RC1 over the direct cable using a temporary RAM key and a pinned host key. This excludes reading the key from FAT32.
 - [ ] Repeat on another Lume if available.
 
 ## Later work

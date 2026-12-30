@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 from pathlib import Path
 import shlex
 import time
@@ -27,7 +28,8 @@ def install(port):
 
 def sample(port):
     def read(cmd):
-        return ' '.join(command(port, cmd))
+        return ' '.join(line for line in command(port, cmd)
+                        if not re.match(r'\[\d+\][+-]?\s+', line))
 
     def numbers(cmd, count):
         values = [int(x) for x in read(cmd).split()]

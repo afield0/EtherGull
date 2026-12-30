@@ -129,5 +129,5 @@ text {font-family:DejaVu Sans,sans-serif;font-size:17px;fill:#173444}
   <circle cx="462" r="6" fill="#077461"/><circle cx="577" r="6" fill="#077461"/>
   <text x="595" y="6" font-weight="bold">BL</text><text x="660" y="6">Backlight control</text>
 </g>
-<text x="26" y="601" class="note">Disconnect power before wiring. Leave pin 21 (MISO) open. The three green GPIO assignments are proposed.</text>
+<text x="26" y="601" class="note">Disconnect power before wiring. Leave pin 21 (MISO) open. Green shows DC, reset and backlight control.</text>
 </svg>

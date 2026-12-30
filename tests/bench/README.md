@@ -48,4 +48,15 @@ For the dedicated Gi17 bench only, `python3 tests/bench/cold-boots.py build/cold
 
 ## Soak monitoring
 
-Run `python3 -B tests/bench/soak.py build/soak.jsonl` at the default serial prompt after a stable NAND boot. The PC must remain awake and connected for 24 hours. Use a fresh log name. For a short check, add `--minutes 1 --interval 15`. The monitor copies the checksum worker into RAM and verifies it, checks uptime, CPUs, temperatures, display interrupts, watchdog, kernel messages, port counters and Internet status. It starts a four-core checksum batch at the beginning and once per hour. It flags resets and changed link or error counters. Review the JSON lines for temperature peaks and Internet results. The test occupies the serial console until finished.
+Run `python3 -B tests/bench/soak.py build/soak.jsonl` at the default serial prompt after a stable NAND boot. The PC must remain awake and connected for 24 hours. Use a fresh log name. For a short check, add `--minutes 1 --interval 15`. The monitor copies the checksum worker into RAM and verifies it, checks uptime, CPUs, temperatures, display interrupts, watchdog, kernel messages, port counters and Internet status. It starts a four-core checksum batch at the beginning and once per hour. It flags resets and changed link or error counters. Review the JSON lines for temperature peaks and Internet results. The test occupies the serial console until finished. Use `python3 tests/bench/report.py build/soak.jsonl` or pass a cold-boot directory to summarize results while a test is running.
+
+## Optional public Internet test
+
+The six automated cases always run offline. For a separate **live** check of port 2 through the PC’s IPv4 Internet connection, use the same direct cable and port-2-only profile. This test makes external requests. On the tested Debian host it also needs `passt` (for pasta), `util-linux`, `nftables`, working unprivileged user namespaces and sudo access for the duration. Run as a regular user.
+
+```sh
+sudo -v
+tests/bench/uplink.sh enx020000000001 02:00:00:00:00:02 120
+```
+
+Substitute the USB adapter and the board's eth1 MAC. This helper supplies DHCP and pins DNS answers for the four probe hostnames to public IPv4 addresses resolved on the PC at startup. The temporary namespace permits the board's two ping targets, NTP, Microsoft HTTP and HTTPS. It uses pasta for outbound traffic, with no host port forwarding. It leaves the host's firewall and default route alone. The board still verifies TLS. Check for zero loss, portal NONE and HTTPS PASS on the board. This test exercises selected Internet endpoints through a proxy and does not test an upstream DHCP server, real VLAN tags or general Internet routing. For fresh DHCP after switching fixtures, bounce eth1 or reconnect the second cable. Keep the PoE cable connected.

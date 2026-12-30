@@ -19,11 +19,11 @@ EtherGull also includes a board support project for the **Luckfox Lume (Allwinne
 - **[GPL-2.0-only bootloader](bootloader/)** — The BootROM loads a 64 KiB first stage that trains DDR3, reads microSD or SPI NAND and jumps directly to Linux. It runs without the proprietary Luckfox Boot0, OP-TEE or U-Boot. [Linux starts the secondary cores](bootloader/lume_smp.h).
 - **[Linux 6.18 board support](experimental/lume/README.md)** — The port uses the upstream kernel with a [Lume device tree](experimental/lume/lume.dts), [board-specific I/O setup](experimental/lume/io.h) and a [SPI FIFO reset fix](experimental/lume/spi-reset.patch). The 6.18 card runs four cores at 1,008 MHz with 480 MHz DDR3. [933 MHz calibration](bootloader/README.md#automatic-calibration-on-the-618-sd-images) remains experimental after intermittent copy errors under load.
 
-**Try it on microSD.** Start with the [build prerequisites](experimental/lume/README.md#build-and-run), then [build the standalone 6.18 card](experimental/lume/README.md#standalone-microsd) with `--lab`. The lab image provides a root serial shell and runs active network tests by default. Use a trusted bench. Power off and remove the card to return to the installed system.
+**Try it on microSD.** Follow the [build instructions](#build-and-test) and use [the standalone splash card](#standalone-microsd) from `build/ethergull-splash-sd.img`. The lab image provides a root serial shell and runs active network tests by default. Use a trusted bench. Power off and remove the card to return to the installed system.
 
-**What’s been tested.** The PoE jack negotiated gigabit full duplex and passed DHCP, IPv6, switch discovery and Internet checks. After 9 hours 50 minutes on a 6.18 development build, the display was still refreshing, all four cores were online and the Ethernet counters showed zero link drops or packet errors. Both jacks negotiated gigabit. The non-PoE jack passed DHCP, IPv6, discovery and simulated connectivity checks on a [direct USB Ethernet test network](tests/bench/) with PoE supplying power.
+**What’s been tested.** The PoE jack negotiated gigabit full duplex and passed DHCP, IPv6, switch discovery and Internet checks. After 9 hours 50 minutes on a 6.18 development build, the display was still refreshing, all four cores were online and the Ethernet counters showed zero link drops or packet errors. Both jacks negotiated gigabit. With PoE supplying power, port 2 passed [six direct-cable scenarios](tests/bench/) and [live Internet checks](tests/bench/README.md#optional-public-internet-test) through a PC. Both public pings had zero loss and Microsoft HTTPS passed.
 
-**NAND status.** The bench Lume has [Linux 6.18.71 in NAND](experimental/lume/README.md#nand-compatibility-and-recovery) with two GPL loader copies. Three [SDK-free NAND cold boots](experimental/lume/README.md#sdk-free-nand-validation) with the card removed reached the link screen in **2.79–2.81 seconds** and Ethernet carrier in **4.83–4.84 seconds** from the first DDR message. The [factory boot comparison](#free-bootloader-performance) below measures Linux 5.10 on both paths.
+**NAND status.** The bench Lume has [Linux 6.18.71 in NAND](experimental/lume/README.md#nand-compatibility-and-recovery) with two GPL loader copies. All [50 cold boots](experimental/lume/README.md#port-selection-build) with no card passed on the port-selection build. Median time from the first DDR message was **2.80 seconds** to the link screen and **5.87 seconds** to carrier. The [factory boot comparison](#free-bootloader-performance) below measures Linux 5.10 on both paths.
 
 ## Using the tester
 
@@ -33,7 +33,7 @@ The following modes describe the current source build. The link page shows the m
 
 | Mode | Network behaviour |
 | --- | --- |
-| **Active** | Default without a card. Requests an IPv4 lease, enables IPv6 and runs local and Internet checks. Uses one port, preferring `eth1` when both are connected at selection time. |
+| **Active** | Default without a card. Requests an IPv4 lease, enables IPv6 and runs local and Internet checks. Uses one enabled port, preferring `eth1` when both have carrier at selection time. It stays on that port until carrier drops. A DHCP failure alone does not switch ports. |
 | **Silent** | Negotiates link and listens for traffic. Suppresses DHCP, IPv6 configuration, ping, DNS and web requests. |
 | **Development** | Uses `eth1` for active tests. The serial bootstrap enables temporary key-only SSH access. |
 
@@ -48,7 +48,7 @@ Each page shows the application build at left and a short boot label at right. T
 | `DEV` | SD override, RAM or USB recovery | `NAND / SD`, `U-BOOT / RAM`, `FEL / USB`, `FEL / SD` |
 | `UNKNOWN` | Missing, ambiguous or unrecognized boot tag | `UNKNOWN` |
 
-The left-hand `DEV` plus eight hexadecimal digits identifies the source contents under `src/` and `firmware/`. Run `scripts/firmware-version.sh` to compare a checkout. The boot label comes from the kernel command line, independently of the card profile.
+A versioned card shows its release and the first eight characters of the Git revision. The 6.18 development image shows `6.18` and an eight-digit source ID derived from `src/` and `firmware/`. Compare that ID with the output of `scripts/firmware-version.sh`. The boot label comes from the kernel command line, independently of the card profile.
 
 For development with the [free NAND loader](bootloader/README.md#boot0-installation), put a single `EGDEV.BIN` in the first FAT32 partition's root. A normal technician card can hold just `ethergull.ini`. A card with its own boot sector takes precedence on this board, so keep standalone cards separate. Factory U-Boot cannot select `EGDEV.BIN` by itself.
 
@@ -179,7 +179,7 @@ Disconnect power and unplug the serial adapter before wiring. Pin numbers below 
 | RST | 22 | PG15, reset |
 | BL | 11 | PD16, backlight |
 
-Leave pin 21 (MISO) open and remove any SPI loopback jumper. UART8 shares pins 23 and 24 and stays disabled. The bench display worked at a requested 1 MHz. [LCD bring-up checks](docs/development-image.md#lcd-checks)
+Leave pin 21 (MISO) open and remove any SPI loopback jumper. UART8 shares pins 23 and 24 and stays disabled. The application uses a requested 1 MHz. The optional E907 splash uses 6 MHz on NAND. [LCD bring-up checks](docs/development-image.md#lcd-checks)
 
 ### Serial console
 
@@ -285,7 +285,7 @@ See [card candidate builds and component notices](docs/card-release.md) for pack
 ## Next hardware checks
 
 1. Exercise Silent, invalid-card and Development startup with physical microSD cards and check traffic on the wire.
-2. Verify public Internet access on the non-PoE jack and check failover with both ports enabled.
+2. Repeat the boot and profile checks with the versioned microSD candidate, then test a second board if available.
 3. Validate recovery and repeated power removal before field deployment.
 
 A consolidated summary screen, automatic fault explanations and saved field reports are planned. The current application presents individual diagnostic pages and keeps runtime logs in RAM.

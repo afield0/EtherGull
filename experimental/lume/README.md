@@ -225,3 +225,14 @@ For a [direct-cable test](../../tests/bench/), remove the card and use a fresh F
 ### Port selection build
 
 The bench Lume now runs 6.18.71 build 4, ID `73671049`. The NAND boot volume including padding matched SHA-256 `67d76f750f97e7f20982c9eca693cdd445b5896cd140fc3f007f187873fc6c8d`. Boot0 was unchanged. Port settings now apply before link negotiation. The first cold start reached the link screen in 2.81 seconds and carrier in 5.87 seconds. The additional second before carrier allows card detection before enabling either port.
+
+With USB-TTL and both Ethernet cables attached, 50 consecutive PoE cold starts on this NAND build all passed. The host checked the firmware ID, NAND route, default Active profile, four cores, timer, splash and display markers on each boot. No DDR or SD retries occurred. Times below start at the first DDR message, except the NAND read duration. The screen marker indicates completion of the first frame transfer.
+
+| Measurement in seconds | Minimum | Median | Maximum |
+| --- | ---: | ---: | ---: |
+| Estimated splash | 0.8509 | 0.8534 | 0.8561 |
+| Linux handoff | 1.0036 | 1.0058 | 1.0082 |
+| Link screen | 2.7883 | 2.8000 | 2.8102 |
+| Ethernet carrier | 5.7884 | 5.8693 | 6.8391 |
+
+Median NAND read duration was 0.5644 seconds. The [test runner](../../tests/bench/README.md#capture-and-repeated-boots) stores one UART trace per start. This run predates the versioned card candidate.
