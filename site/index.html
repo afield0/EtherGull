@@ -25,8 +25,13 @@ button{border:0;font:inherit;font-weight:650;background:#69efcf;color:#082438;wi
 aside p{color:#c4d6de}#notice{color:#ffdb9b}#error{color:#ffb598}aside h2{font-family:monospace}
 footer{font-size:14px;color:#476374;margin:18px 0}summary{cursor:pointer;font-weight:600}
 @media(max-width:750px){main>div{grid-template-columns:1fr}header div,main{padding:16px}form,aside{padding:18px}.choices span{padding:9px;font-size:14px}header small{font-size:11px}}
+.timing{display:grid;grid-template-columns:1fr 68px 24px;gap:10px}
+.timing input{font:inherit;font-variant-numeric:tabular-nums;width:100%;height:auto;padding:5px;border:1px solid #b7c9cf;border-radius:7px;text-align:right;color:inherit}
+.timing span{font-size:14px;color:#4b6674}
+aside{max-height:calc(100vh - 32px);overflow:auto}
+@media(max-width:750px){aside{max-height:none;position:static}}
 </style>
-<header><div><svg viewBox="0 0 60 32" width="52" aria-hidden="true"><path d="M3 7Q18 6 30 23Q42 6 57 7" fill="none" stroke="#69efcf" stroke-width="6" stroke-linecap="round"/></svg><strong>EtherGull</strong><small>LUME · 0.1.0 RC1</small></div></header>
+<header><div><svg viewBox="0 0 60 32" width="52" aria-hidden="true"><path d="M3 7Q18 6 30 23Q42 6 57 7" fill="none" stroke="#69efcf" stroke-width="6" stroke-linecap="round"/></svg><strong>EtherGull</strong><small>LUME · microSD</small></div></header>
 <main><h1>SD card configuration</h1>
 <div>
 <form id="settings" autocomplete="off" novalidate>
@@ -51,6 +56,11 @@ footer{font-size:14px;color:#476374;margin:18px 0}summary{cursor:pointer;font-we
 <label>VLAN ID<input name="vlan" type="text" inputmode="numeric" placeholder="1–4094"></label>
 <label>IPv4 gateway<input name="gateway" type="text" placeholder="192.0.2.1"></label>
 </div><p>These values are used for comparison only.</p></fieldset>
+<fieldset><legend>Screen rotation</legend>
+<p>Set 1–60 seconds per screen, or 0 to hide it. The link screen stays available when no other screen can appear. Hiding a screen leaves network tests unchanged.</p>
+<p>Custom timings require firmware newer than RC1. Keep all values at 5 for RC1.</p>
+<div id="screens"></div>
+</fieldset>
 </form>
 <aside><h2>ethergull.ini</h2>
 <pre id="preview"></pre>
@@ -66,6 +76,14 @@ footer{font-size:14px;color:#476374;margin:18px 0}summary{cursor:pointer;font-we
 <script>
 'use strict';
 const $=id=>document.getElementById(id), form=$('settings'), f=form.elements;
+const screens={link:'Link',health:'Link health',ipv4:'IPv4 / DHCP',lldp:'LLDP',cdp:'CDP',
+  internet:'Internet',checks:'Local tests',profile:'Profile',vlan:'VLAN',ipv6:'IPv6',ot:'OT hints',system:'System'};
+for(const [key,label] of Object.entries(screens)){
+  const row=document.createElement('label');
+  row.className='row timing';
+  row.innerHTML=label+'<input type="text" inputmode="numeric" name="screen_'+key+'" value="5"><span>sec</span>';
+  $('screens').append(row);
+}
 function render(){
   const mode=f.mode.value, dev=mode==='development', silent=mode==='silent';
   const disabled=!f.eth1.checked && !f.eth0.checked;
@@ -91,6 +109,13 @@ function render(){
     f[key].setAttribute('aria-invalid',String(!good));
     if(!good) problems.push(key==='vlan'?'Use a VLAN from 1 to 4094.':'Enter a valid IPv4 address.');
     else if(val) lines.push(key+'='+val);
+  }
+  for(const [key,label] of Object.entries(screens)){
+    const box=f['screen_'+key], value=box.value.trim();
+    const valid=/^([0-9]|[1-5][0-9]|60)$/.test(value);
+    box.setAttribute('aria-invalid',String(!valid));
+    if(!valid) problems.push(label+' needs 0–60 whole seconds.');
+    else if(value!=='5') lines.push(box.name+'='+value);
   }
   $('notice').textContent=disabled?'Both data interfaces will stay off.':dev&&!f.eth1.checked?'Port 2 is off. Development cannot run active tests.':'';
   $('error').textContent=problems.join(' ');
