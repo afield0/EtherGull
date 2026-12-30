@@ -60,9 +60,9 @@ def capture(command, folder, reference=None):
     pin = reference.read_bytes() if reference else None
     sid = read_ram(command, 0x03006200, 16)
     check(sid not in (bytes(16), b'\xff'*16), 'invalid board ID')
-    pages = snapshot(command)
+    pages = snapshot(command, capture_only=True)
     main = layout(pages)
-    check(snapshot(command) == pages, 'Boot0 readbacks differ')
+    check(snapshot(command, capture_only=True) == pages, 'Boot0 readbacks differ')
     print('Boot0 checked twice. Reading boot volume.', flush=True)
     volume = read_volume(command)
     files = {'board.sha256': (sha256(sid).hexdigest()+'\n').encode(),

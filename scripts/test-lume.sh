@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 (cd build && sha256sum -c SHA256SUMS-6.18)
 python3 -B bootloader/test_lab_boot.py
-make -s -C bootloader nand test-audit
+make -s -C bootloader nand test-audit boot0-update
+python3 -B bootloader/test_boot0_update.py --upstream-nand
 python3 -B bootloader/test_usb_update.py
 make -s -C bootloader test-splash-sd test-upstream-nand test-cpu-clock test-ddr-cal
 python3 -B tests/boot-volume.py

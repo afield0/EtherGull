@@ -8,6 +8,13 @@ from usb_update import HERE, lab_boot, lab_media, prepare, verified
 from usb_backup import save, eg01, CAP, BLOCK, layout
 from nand_plan import PAGE, SPARE
 
+from boot0_update import valid_features
+
+assert valid_features(bytes.fromhex('001900'), capture_only=True)
+assert not valid_features(bytes.fromhex('001900'))
+for invalid in ('001901', '000900', '7c1902', 'ff1900'):
+    assert not valid_features(bytes.fromhex(invalid), capture_only=True)
+
 images = lab_boot.pair(fast=True)
 candidate = (lab_boot.IMAGES/'fast/nand-candidate.bin').read_bytes()
 previous = lab_media.bundle(2, (lab_boot.IMAGES/'fast/nand.dtb').read_bytes(),

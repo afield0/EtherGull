@@ -20,7 +20,15 @@ def request(slot, before, after, commit):
                        zlib.crc32(before),zlib.crc32(after))
 
 
-def snapshot(command):
+def valid_features(config, capture_only=False):
+    # Linux spinand_init_flash() clears the volatile block lock on probe.
+    # A warm FEL return can therefore retain SR2=0x19 with SR1=0. Only
+    # the read-only archive path accepts this state, never the slot writer.
+    return config in (bytes.fromhex('001800'), bytes.fromhex('7c1900')) or (
+        capture_only and config == bytes.fromhex('001900'))
+
+
+def snapshot(command, *, capture_only=False):
     """Use the independently built read-only probe for before/after images."""
     entry=0x44001000
     probe=(OUT/'nand.bin').read_bytes()
@@ -37,7 +45,7 @@ def snapshot(command):
             config=data[5:8]
             print('NAND SR1/2/3',config.hex(),flush=True)
         check(data[:3]==bytes.fromhex('efaa22') and data[5:8]==config and
-              config in (bytes.fromhex('001800'),bytes.fromhex('7c1900')),
+              valid_features(config, capture_only),
               'NAND ID, ECC or protection mismatch')
         pages.extend(data[8:])
     return bytes(pages)
