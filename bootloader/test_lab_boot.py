@@ -25,11 +25,14 @@ arch_timer: cp15 timer running at 24.00MHz (phys).
 EtherGull native SMP ready
 Lume CPUs 0-3
 EtherGull lab ready
+EtherGull backlight at 3.40s
+EtherGull lab IO verified
 """
 verify(good)
 for broken in (good.replace(b'phys',b'virt'), good.replace(b'0-3',b'0'),
                good.replace(b'6.18.71',b'5.10.198'), good+b'Kernel panic',
-               good+b'rcu: detected stall', good+b'WARNING:', good[10:], good+good):
+               good+b'rcu: detected stall', good+b'WARNING:', good[10:], good+good, good.replace(b"backlight",b"dark"),
+               good.replace(b"IO verified",b"IO missing")):
     try:
         verify(broken)
     except ValueError:

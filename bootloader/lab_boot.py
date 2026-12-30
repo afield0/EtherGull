@@ -5,6 +5,7 @@ from linux_handoff import ROOT, DTB, KERNEL, validate, check
 
 IMAGES = ROOT/'build/upstream/images'
 READY = b'EtherGull lab ready'
+IO = (b'EtherGull lab IO verified', b'EtherGull backlight at ')
 
 
 def pair(folder=IMAGES):
@@ -29,6 +30,8 @@ def verify(log):
         cursor = pos+len(token)
     check(b'24.00MHz (phys)' in log and b'EtherGull native SMP ready' in log,
           'lab timer or SMP unconfirmed')
+    for marker in IO:
+        check(marker in log, f'missing lab hardware evidence {marker!r}')
     for bad in (b'Kernel panic', b'HELLO! BOOT0', b'U-Boot 20', b'detected stall',
                 b'kthread starved', b'Internal error:', b'BUG:', b'WARNING:'):
         check(bad not in log, f'lab boot fault {bad!r}')

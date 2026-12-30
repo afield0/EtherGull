@@ -166,7 +166,7 @@ Use [UART0](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/UART/) at **1152
 
 The production target runs Linux **5.10.198-ethergull** with a Buildroot **2026.11** BusyBox initramfs. The build uses the Luckfox kernel, BSP and board configuration directly with an ARMv7 hard-float musl toolchain. The C application draws to SPI without a desktop or display server.
 
-The [Linux 6.18.71 RAM experiment](experimental/lume/README.md) reached a serial shell on the Lume with all four CPUs online. The LCD and Ethernet remain on the production build during driver bring-up.
+The [Linux 6.18.71 RAM experiment](experimental/lume/README.md) runs the LCD application with four CPUs, reads the SD profile and uses both Ethernet controllers. The PoE port passed gigabit link, DHCP, discovery and Internet checks. The production image still uses 5.10.
 
 Start with the [Debian host requirements and SDK revisions](docs/development-image.md#rebuild). Supply the three SDK trees under `build/sdk/` before building. The repository excludes the SDK, toolchain, generated images, SSH keys and board backups. The first build downloads pinned sources.
 

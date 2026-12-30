@@ -73,6 +73,11 @@ class LoginTimeout(ValueError):
 def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidence=None, quiet_nand=False, lab=False):
     import lab_boot
     ready = lab_boot.READY if lab else b"ethergull login:"
+    extra = ()
+    if lab:
+        extra = lab_boot.IO
+    elif evidence:
+        extra = (b"EtherGull carrier at ", b"EtherGull backlight at ")
     console.reset_input_buffer()
     log = OUT / filename
     with log.open("wb") as capture:
@@ -104,9 +109,7 @@ def enter(command, console, filename="linux-serial.log", *, entry=ENTRY, evidenc
                 login_seen = True
                 # Bound the wait on disconnected ports after a successful boot.
                 deadline = min(deadline, time.monotonic() + 12)
-            if b"Kernel panic" in output or (login_seen and
-                    (not evidence or (b"EtherGull carrier at " in output and
-                                      b"EtherGull backlight at " in output))):
+            if b"Kernel panic" in output or (login_seen and all(tok in output for tok in extra)):
                 tail = console.read(4096)
                 capture.write(tail)
                 output.extend(tail)
