@@ -80,7 +80,7 @@ class Bench(unittest.TestCase):
             self.args.action = 'lab-fast'
             bench.run(self.args)
             steps = [call.args[0] for call in launch.call_args_list[-5:]]
-            self.assertIn('init-fast', steps[0])
+            self.assertIn('init', steps[0])
             self.assertEqual([step[-1] for step in steps[1:4]], ['480','720','1008'])
             self.assertIn('--fast', steps[-1])
 

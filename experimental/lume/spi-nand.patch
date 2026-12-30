@@ -1,0 +1,11 @@
+--- a/drivers/spi/spi-sun6i.c
++++ b/drivers/spi/spi-sun6i.c
+@@ -201,3 +201,7 @@ static size_t sun6i_spi_max_transfer_size(struct spi_device *spi)
+ {
++	/* Lume SPI NAND has no DMA. Bound each SPI-mem operation to one
++	 * FIFO so interrupt latency cannot silently lose received bytes. */
++	if (of_device_is_compatible(spi->dev.of_node, "spi-nand"))
++		return SUN8I_FIFO_DEPTH;
+-	return SUN6I_MAX_XFER_SIZE - 1;
++	return SUN6I_MAX_XFER_SIZE - 1;
+ }

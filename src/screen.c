@@ -239,15 +239,23 @@ void draw_diag(Surface *s,const Links *links,const Diagnostics *d,const Listener
             row(s,j+2,j?"":"TAGS 120S",x);
         }
         break;
-    case HEALTH:
+    case HEALTH: {
+        int height=d->temperatures?41:62;
         snprintf(x,sizeof(x),"%lld S",(long long)(now-d->since));
-        spaced_row(s,0,"STABLE",x,62);
+        spaced_row(s,0,"STABLE",x,height);
         snprintf(x,sizeof(x),"%u",d->drops);
-        spaced_row(s,1,"DROPS",x,62);
+        spaced_row(s,1,"DROPS",x,height);
         snprintf(x,sizeof(x),"%.2f",d->rate);
-        spaced_row(s,2,"ERRORS/S",d->rx<0||d->tx<0?"":x,62);
-        spaced_row(s,3,"CONFIG",d->source,62);
+        spaced_row(s,2,"ERRORS/S",d->rx<0||d->tx<0?"":x,height);
+        spaced_row(s,3,"CONFIG",d->source,height);
+        if (d->temperatures) {
+            snprintf(x,sizeof(x),"%.1f C",d->cpu_mc/1000.0);
+            row(s,4,"CPU TEMP",x);
+            snprintf(x,sizeof(x),"%.1f C",d->ddr_mc/1000.0);
+            row(s,5,"DDR TEMP",x);
+        }
         break;
+    }
     case IPV6:
         text_at(s,10,76,2,MUTED,l->ra_until>now?"RA PREFIX":"RA NOT SEEN");
         field(s,96,l->ra_until>now && *l->prefix?l->prefix:"--");

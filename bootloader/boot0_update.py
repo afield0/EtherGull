@@ -68,7 +68,7 @@ def main():
     cli.add_argument('--slot',type=int,choices=(0,1),required=True)
     cli.add_argument('--commit',action='store_true',help='erase and replace this one block')
     cli.add_argument('--restore',action='store_true',help='reverse a verified migration')
-    cli.add_argument('--upgrade-from',type=Path,help='archived running production directory with fast.bin, nand.dtb, zImage')
+    cli.add_argument('--upgrade-from',type=Path,help='archived running production directory with ddr-selector.bin or fast.bin, nand.dtb, zImage')
     cli.add_argument('--previous-sha256',help='expected installed loader hash')
     args=cli.parse_args()
     if bool(args.upgrade_from)!=bool(args.previous_sha256) or (args.restore and args.upgrade_from):
@@ -89,7 +89,10 @@ def main():
     check(target!=factory,'candidate matches factory')
     previous=None
     if args.upgrade_from:
-        old=(args.upgrade_from/'fast.bin').read_bytes()
+        previous_path=args.upgrade_from/'ddr-selector.bin'
+        if not previous_path.exists():
+            previous_path=args.upgrade_from/'fast.bin'
+        old=previous_path.read_bytes()
         check(hashlib.sha256(old).hexdigest()==args.previous_sha256,'previous hash mismatch')
         plan(original,old,pages)
         previous=old.ljust(BLOCK,b'\xff')

@@ -65,7 +65,7 @@ def trial(args, address, folder):
     else:
         install = python+[HERE/'install.py',*common]
         if args.action=='lab-fast':
-            subprocess.run(install+['init-fast'],check=True,timeout=90)
+            subprocess.run(install+['init'],check=True,timeout=90)
             for mhz in ('480','720','1008'):
                 subprocess.run(install+['cpu-clock','--mhz',mhz],check=True,timeout=60)
             command = install+['boot-lab','--fast',*capture]
@@ -126,7 +126,7 @@ def main():
                 import lab_boot
                 lab_boot.pair(fast=args.action=='lab-fast')
                 if args.action=='lab-fast':
-                    for name in ('chain-fast.bin','cpu-clock.bin','clock-probe.bin'):
+                    for name in ('cpu-clock.bin','clock-probe.bin'):
                         if not (OUT/name).stat().st_size:
                             cli.error(f'empty {name}')
             else:

@@ -1,0 +1,2 @@
+Defaults secure_path="/sbin:/bin:/usr/sbin:/usr/bin"
+gull ALL=(ALL:ALL) NOPASSWD: ALL

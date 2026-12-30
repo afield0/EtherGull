@@ -51,14 +51,28 @@ def main():
     cli.add_argument('--sudo', action='store_true', help='run only sunxi-fel via sudo -n')
     cli.add_argument('--log', type=Path, required=True)
     cli.add_argument('--sd', action='store_true', help='run the SD-only DDR selector')
+    cli.add_argument('--nand-splash', action='store_true', help='rehearse the NAND splash selector in SRAM')
+    cli.add_argument('--splash', choices=['frame','fallback'], help='test E907 lab SD handoff')
     args = cli.parse_args()
+    if args.splash:
+        args.sd=True
     check(re.fullmatch(r'[0-9]{1,3}:[0-9]{1,3}',args.device), 'expected USB bus:device')
     prefix = (['sudo','-n'] if args.sudo else []) + [args.tool,'-d',args.device]
     def command(*words):
         return subprocess.check_output(prefix+list(words), timeout=10)
     cap = Capture('fast-sd' if args.sd else 'nand')
+    folder = OUT
+    if args.nand_splash:
+        check(not args.sd, 'choose only one boot route')
+        folder = OUT.parent/'splash-nand'
+        cap.markers['rv'] = b'E907 started'
+    if args.splash:
+        from lab_cycle import capture
+        folder = OUT.parent/'splash'
+        cap = capture()
+        cap.markers['rv'] = b'E907 started'
     with serial.Serial(args.console,115200,timeout=.1,exclusive=True) as port, args.log.open('xb') as log:
-        stage(command,binary(OUT,args.sd))
+        stage(command,binary(folder,args.sd))
         port.reset_input_buffer()
         # Keep recording while the USB tool waits for its final ACK.
         proc = subprocess.Popen(prefix+['exe',hex(BASE)], stdout=sys.stderr)
@@ -78,7 +92,31 @@ def main():
     if 'login' not in cap.times:
         print('No login within 25 s of launch', file=sys.stderr)
         sys.exit(75)
-    print(json.dumps(report(cap)))
+    result = report(cap)
+    if args.splash:
+        import lab_boot
+        lab_boot.verify(bytes(cap.data))
+        result.update(splash_result(cap,args.splash))
+    if args.nand_splash:
+        expected = 'frame' if b'E907 frame cycles ' in cap.data else 'fallback'
+        result.update(splash_result(cap,expected))
+    print(json.dumps(result))
+
+
+def splash_result(cap, expected):
+    frame = re.search(rb'E907 frame cycles ([0-9a-f]{8})',cap.data)
+    fallback = b'E907 fallback ' in cap.data
+    takeover = b'EtherGull splash takeover at ' in cap.data
+    check(bool(frame)==takeover and fallback!=takeover and takeover==(expected=='frame'),
+          'unexpected splash outcome')
+    check(cap.times['start'] < cap.times['rv'] < cap.times['handoff'], 'bad E907 order')
+    if not frame:
+        return dict(splash='fallback')
+    elapsed = int(frame[1],16)/600000000
+    minimum = 0.51 if cap.route=='nand' else 0.92
+    check(minimum < elapsed < cap.times['handoff']-cap.times['rv']+0.02, 'invalid frame time')
+    return dict(splash='frame', estimated_backlight_s=round(
+        cap.times['rv']-cap.times['start']+elapsed,4))
 
 
 def report(cap):
@@ -89,7 +127,8 @@ def report(cap):
     route = (b'Checking SD\r\n', b'SD mounted', b'SD payload read', b'Selected SD') if sd else (
         b'Checking SD then NAND', b'NAND mapped', b'NAND payload read', b'Selected NAND')
     cursor = 0
-    for marker in (b'DDR3 start', b'DDR3 933 MHz', b'DDR selector ready',
+    profile = b'DDR3 keep 480 MHz' if b'DDR3 keep 480 MHz' in cap.data else b'DDR3 933 MHz'
+    for marker in (b'DDR3 start', profile, b'DDR selector ready',
                    *route, cap.markers['source'], cap.markers['handoff']):
         at = cap.data.find(marker,cursor)
         check(at>=0, f'missing or disordered candidate marker {marker!r}')
@@ -97,7 +136,15 @@ def report(cap):
     read = phases[media+'_read']
     start = phases['sd_mounted' if sd else 'nand_mapped']
     check(read is not None and read<=timings['handoff'], 'incomplete DDR or media timing')
-    return dict(launch='FEL SRAM', media=media, sd_retry=b'SD one-bit retry' in cap.data,
+    profile = {}
+    if b'DDR factory record' in cap.data or b'DDR auto calibration' in cap.data:
+        fallback = b'DDR fallback 480 MHz' in cap.data
+        check(fallback != (b'DDR validated 933 MHz' in cap.data), 'ambiguous DDR outcome')
+        profile = dict(ddr_mhz=480 if fallback else 933,
+                       ddr_calibration='fallback' if fallback else
+                           'factory' if b'DDR factory record' in cap.data else 'measured',
+                       ddr_retry=b'DDR retry 480 MHz' in cap.data)
+    return dict(launch='FEL SRAM', media=media, **profile, sd_retry=b'SD one-bit retry' in cap.data,
                 seconds_from_first_banner=timings, loader_seconds_from_first_banner=phases,
                 payload_read_s=round(read-start,4),
                 verify_unpack_handoff_s=round(timings['handoff']-read,4))

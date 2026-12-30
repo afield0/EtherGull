@@ -220,6 +220,19 @@ static void live(void)
     Listener listeners[2] = {0};
     int64_t page_start = 0;
     int last_page = 0, last_drawn = -99;
+    int inherited = 0;
+#ifdef EG_BOOT_SPLASH
+    // Only the SD lab loader sets this after a completed frame and E907 reset.
+    const char *flag = strstr(command_line, " ethergull_splash=1 ");
+    if (flag && (!strcmp(boot_route(command_line), "SD / SD") ||
+                 !strcmp(boot_route(command_line), "NAND / NAND"))) {
+        open_spi(1);
+        values[BL] = 1;
+        gpio(1);
+        inherited = 1;
+        boot_marker("splash takeover");
+    } else
+#endif
     init_panel(0x70);
     int initial = 1, first_carrier = 1;
     while (!stop) {
@@ -291,7 +304,8 @@ static void live(void)
         }
         if (initial) {
             frame = next;
-            show_first(0x70);
+            if (inherited) send_region(&frame, 0, 0, WIDTH, HEIGHT);
+            else show_first(0x70);
             boot_marker("backlight");
             initial = 0;
         } else {

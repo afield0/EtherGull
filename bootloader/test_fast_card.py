@@ -10,7 +10,8 @@ from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
 import image
 
 out = Path(sys.argv[1])
-lab = sys.argv[3:] == ['lab']
+splash = sys.argv[3:] == ['splash']
+lab = splash or sys.argv[3:] == ['lab']
 trial = lab or sys.argv[3:] == ['sd-trial']
 loader = 'ddr-card' if lab else 'fel-card' if trial else 'fast-card'
 selector = 'card-media' if trial else loader
@@ -75,14 +76,17 @@ def run(card, damage):
         return
     for addr, filename in [(tree,'linux.dtb'), (kernel,'zImage')]:
         if lab:
-            expected = (out.parent/'images/fast'/('sd.dtb' if addr==tree else 'zImage')).read_bytes()
+            folder = out.parent/'upstream' if splash else out.parent
+            expected = (folder/'images/fast'/('sd.dtb' if addr==tree else 'zImage')).read_bytes()
         else:
             expected = (out.parent/'sd'/filename).read_bytes()
         assert cpu.mem_read(addr, len(expected)) == expected
 
 
 img = out.parent/('ethergull-fel-sd.img' if trial else 'ethergull-fast-sd.img')
-if lab:
+if splash:
+    img = out.parent/'ethergull-splash-sd.img'
+elif lab:
     img = out.parent.parent/'ethergull-lab-sd.img'
 with img.open('rb') as card:
     run(card, False)

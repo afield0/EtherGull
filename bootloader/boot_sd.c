@@ -48,7 +48,20 @@ void boot_sd(void)
     __asm__ volatile("dsb sy" ::: "memory");
 #endif
 #endif
+#ifdef E907_SPLASH
+    extern int splash_start(void);
+    extern void splash_stop(int selected);
+    uart_puts("E907 preflight\r\n");
+    int active=splash_start();
+#endif
     int source=fast_select();
+#ifdef E907_SPLASH
+#ifdef SD_ONLY
+    if (active) splash_stop(source==SD_DEV);
+#else
+    if (active) splash_stop(source==INSTALLED);
+#endif
+#endif
 #else
     int source=select_kernel((byte *)0x41000000,(byte *)0x43000000,(byte *)0x43100000);
 #endif

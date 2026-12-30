@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // T153 SPI0, PC0..5. Returning FEL helper with a fixed DRAM mailbox.
+#ifdef DDR_CAL
+// Keep the one-way FEL rehearsal within its 16 KiB SRAM window.
+#pragma GCC target("thumb")
+#endif
 typedef unsigned int u32;
 typedef unsigned char u8;
 #define REG(a) (*(volatile u32 *)(a))
@@ -10,6 +14,11 @@ typedef unsigned char u8;
 #define MUX REG(0x03604180)
 #define PULL REG(0x036041b0)
 #define START (1u<<31)
+#ifdef DDR_CAL
+// The boot record uses the single-lane reader even in quad loader builds.
+#undef NAND_BENCH
+#undef SPI_TRIAL
+#endif
 #ifdef NAND_BOOT
 #include "selection.h"
 #else
@@ -84,7 +93,12 @@ static int cache_line(u32 col, u8 *data)
 static int page_read(u32 page, u8 *data)
 {
     if (page >= 2048*64) return 4;
+#ifdef DDR_CAL
+    static const u8 load[]={0x13,0,14,0};
+    if (page!=0x700000/2048 || !transfer(load,4,0,0)) return 4;
+#else
     if (!transfer((u8[]){0x13,page>>16,page>>8,page},4,0,0)) return 4;
+#endif
     u8 status;
     for (u32 i=0;; ++i) {
         if (i==1000 || !feature(0xc0,&status)) return 5;
@@ -94,10 +108,16 @@ static int page_read(u32 page, u8 *data)
 #ifdef NAND_BOOT
     // UBI reserves pages 0 and 1 of every eraseblock for its two headers.
     // The scan only consumes 64 bytes and the spare area's marker.
+#ifdef DDR_CAL
+    static const u8 marker[]={3,8,0,0};
+    if (!transfer(marker,4,data+2048,1) ||
+        data[2048]!=0xff) return 7;
+#else
     if ((page&63)<2) {
         if (!transfer((u8[]){3,8,0,0},4,data+2048,1)) return 7;
         return cache_line(0,data) ? 0 : 7;
     }
+#endif
 #ifdef SPI_TRIAL
     if (TRIAL_DMA) return trial_page(data);
 #endif
@@ -126,7 +146,9 @@ static int execute(u8 *data)
     // WP-E disables quad access. Leave all protection settings alone.
     if ((REQUEST&2) && (data[5]&2)) return 0;
 #endif
-#ifdef AUDIT
+#ifdef DDR_CAL
+    return page_read(0x700000/2048,data)==0;
+#elif defined(AUDIT)
     return audit_ubi(data,page_read);
 #else
     return read_ubi(data,page_read);
@@ -151,6 +173,9 @@ static int execute(u8 *data)
 static int with_spi(u8 *dest)
 {
     u32 bus=BUS, clk=CLK, mux=MUX, pull=PULL;
+#ifdef DDR_CAL
+    if ((bus&0x10001) && (bus!=0x10001 || !(clk&START) || (SPI(8)&START))) return 0;
+#endif
 #ifndef NAND_BOOT
     if (bus & 0x10001) return 255;
 #endif
@@ -171,7 +196,11 @@ static int with_spi(u8 *dest)
     BUS=1;
     BUS=0x10001;
     SPI(4)=START|0x83;
+#ifdef DDR_CAL
+    int result=0;
+#else
     int result=1;
+#endif
     if (wait_clear(&SPI(4),START)) {
         SPI(4)=0x83;
         SPI(8)=0x2104;
@@ -195,7 +224,11 @@ static int with_spi(u8 *dest)
 }
 
 #ifdef NAND_BOOT
+#ifdef DDR_CAL
+int nand_params(byte *dest)
+#else
 int nand_bundle(byte *dest)
+#endif
 {
     return with_spi(dest);
 }

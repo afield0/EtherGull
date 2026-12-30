@@ -1,0 +1,1 @@
+To enable key-only SSH on the 6.18 build, copy one OpenSSH Ed25519 PUBLIC key to ssh.pub on this card. Use Active or Development mode. Reboot and connect as gull on TCP 22. This user has passwordless sudo. Never copy a private key here. Remove ssh.pub and reboot to disable.

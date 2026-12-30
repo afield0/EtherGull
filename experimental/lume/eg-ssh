@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# One OpenSSH Ed25519 public key. Never pass card-supplied options to Dropbear.
+set -eu
+umask 077
+case "${1:-}" in
+key)
+    [ -f "$2" ] && [ "$(head -c 1025 "$2" | wc -c)" -le 1024 ] || exit 1
+    LC_ALL=C awk '
+        { sub(/\r$/, "") }
+        NR != 1 || $1 != "ssh-ed25519" || length($2) != 68 ||
+          $2 !~ /^AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+\/]+$/ { bad=1 }
+        END { if (bad || NR != 1) exit 1; print $1, $2 }
+    ' "$2"
+    ;;
+serve)
+    [ -s /run/gull.pub ] || exit 1
+    case "$2" in eth0|eth1) ;; *) exit 1;; esac
+    mkdir -p /home/gull/.ssh
+    cp /run/gull.pub /home/gull/.ssh/authorized_keys
+    chown -R 1000:1000 /home/gull
+    if [ ! -f /run/ssh-host ]; then
+        dropbearkey -t ed25519 -f /run/ssh-host >/run/ssh-fingerprint
+        grep '^Fingerprint:' /run/ssh-fingerprint >/dev/console
+    fi
+    exec dropbear -F -E -w -l "$2" -p 22 -r /run/ssh-host -P /run/dropbear.pid
+    ;;
+*) exit 2;;
+esac

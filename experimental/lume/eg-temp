@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+dir=/run/lume-hwmon
+[ -r "$dir/name" ] && [ "$(cat "$dir/name")" = lume ] || { echo 'Lume sensors unavailable' >&2; exit 1; }
+for i in 1 2; do
+    path=$dir/temp$i
+    read -r label <"${path}_label"
+    read -r now <"${path}_input"
+    read -r peak <"${path}_highest"
+    awk -v l="$label" -v t="$now" -v p="$peak" 'BEGIN {printf "%s %.1f C  peak %.1f C\n",l,t/1000,p/1000}'
+done

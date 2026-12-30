@@ -60,6 +60,10 @@ class Capture:
         for key, token in self.markers.items():
             if key not in self.times and token in self.data:
                 self.times[key] = now
+        if b'DDR3 keep 480 MHz' in self.data and self.phases:
+            if b'DDR3 933 MHz' in self.data:
+                raise ValueError('conflicting DDR profiles')
+            self.phases = [p for p in self.phases if not p[0].startswith('933_')]
         while len(self.phase_times)<len(self.phases):
             key, token = self.phases[len(self.phase_times)]
             pos = self.data.find(token, self.cursor)

@@ -2,6 +2,10 @@
 // Lume T153, single rank 128 MiB DDR3 x16. SRAM startup only, no live DRAM users.
 #include "uart.h"
 
+#ifdef DDR_CAL
+// Keep the one-way FEL rehearsal within its 16 KiB SRAM window.
+#pragma GCC target("thumb")
+#endif
 typedef unsigned int u32;
 #define REG(a) (*(volatile u32 *)(a))
 #define BUS 0x02002588
@@ -210,6 +214,10 @@ static void latch(void)
     settle();
 }
 
+#ifdef DDR_CAL
+#include "ddr_cal.h"
+#endif
+
 static void pads(int fast)
 {
     // Lume's address/command pin permutation and per-bit receive/transmit taps.
@@ -263,6 +271,9 @@ static void pads(int fast)
         update(b+0x4c, 0x3f, fast ? 0x1c : 0x13);
         update(b+0x50, 0x3f, fast ? 0x1c : 0x13);
     }
+#ifdef DDR_CAL
+    if (fast) apply_cal();
+#endif
     latch();
     update(P(0x202c), 0, 0x20);
     settle();
@@ -372,8 +383,13 @@ static int memory(void)
 
 static void initialize(int fast)
 {
+#ifdef DDR_CAL
+    int retry=stage_status!=0;
+#else
+    int retry=0;
+#endif
     stage_status = 0x45470401;
-    if (!fast && (uart_init() || uart_puts("DDR3 start\r\n")))
+    if (!fast && !retry && (uart_init() || uart_puts("DDR3 start\r\n")))
         return;
     stage_status = 0x45470402;
     if (!clocks(fast))
@@ -396,8 +412,17 @@ static void initialize(int fast)
     settle();
     stage_status = 0x45470406;
     uart_puts("DDR3 trained\r\n");
-    if (!memory())
+#ifdef DDR_CAL
+    // Uncalibrated seeds may fail even a short test. No DRAM users until
+    // the final address and mixed-data checks have both succeeded.
+    if (fast) return;
+#endif
+    if (!memory()) {
+#ifdef E907_SPLASH
+        uart_puts("DDR address failure\r\n");
+#endif
         return;
+    }
     stage_status = 0x45470400;
     uart_puts("DDR3 address test OK\r\n");
 }
@@ -431,7 +456,33 @@ void stage1(void)
     }
 #endif
     initialize(0);
-#if defined(DDR933) || defined(FAST_BOOT)
+#if defined(DDR_CAL)
+    if (stage_status==0x45470406) {
+        uart_puts("DDR retry 480 MHz\r\n");
+        update(GATE,0x10000,0);
+        initialize(0);
+    }
+    if (stage_status!=0x45470400) return;
+    int saved=saved_profile();
+    if (!saved) defaults();
+    uart_puts(saved ? "DDR factory record\r\n" : "DDR auto calibration\r\n");
+    uart_puts("DDR3 933 MHz\r\n");
+    initialize(1);
+    if (stage_status==0x45470406 && (saved ? center_lanes() : measure()) && memory() &&
+        !probe(16384)) {
+        stage_status=0x45470400;
+        uart_puts("DDR3 address test OK\r\n");
+        report_cal();
+        uart_puts("DDR validated 933 MHz\r\n");
+        return;
+    }
+    uart_puts("DDR fallback 480 MHz\r\n");
+    update(GATE,0x10000,0);
+    initialize(0);
+#elif defined(LAB_CARD) || defined(DDR_SAFE)
+    /* Mixed-data RAM copies exposed intermittent bit flips at 933 MHz. */
+    if (stage_status==0x45470400) uart_puts("DDR3 keep 480 MHz\r\n");
+#elif defined(DDR933) || defined(FAST_BOOT)
     if (stage_status!=0x45470400) return;
     uart_puts("DDR3 933 MHz\r\n");
     initialize(1);

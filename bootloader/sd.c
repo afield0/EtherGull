@@ -218,7 +218,9 @@ static int load(const struct volume *v, const char *name, u32 *dest, u32 limit, 
 
 #ifdef NAND_BOOT
 #include "selection.h"
-#ifdef LAB_CARD
+#ifdef E907_SPLASH
+#define SD_PAYLOAD "EGSPLASHBIN"
+#elif defined(LAB_CARD)
 #define SD_PAYLOAD "EGLAB   BIN"
 #else
 #define SD_PAYLOAD "EGDEV   BIN"

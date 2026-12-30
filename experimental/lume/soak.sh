@@ -9,7 +9,7 @@ expected=83ee47245398adee79bd9c0a8bc57b821e92aba10f5f9ade8a5d1fae4d8c4302
 dir=$(mktemp -d /tmp/soak.XXXXXX)
 echo "Saving worker results in $dir"
 spi_count() {
-    awk '/sun6i-spi/ { print $2+$3+$4+$5 }' /proc/interrupts
+    awk '/ 49 Level.*sun6i-spi/ { print $2+$3+$4+$5 }' /proc/interrupts
 }
 before=$(spi_count)
 cat /proc/uptime

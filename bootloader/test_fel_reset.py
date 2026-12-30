@@ -76,9 +76,21 @@ for ready, selected in [(True,True),(False,True),(True,False)]:
 print('Candidate route and timing checks passed')
 
 cap = Capture('fast-sd')
-cap.feed(b'DDR3 start\r\n'+steps+b'DDR3 933 MHz\r\n'+steps,1)
+cap.feed(b'DDR3 start\r\n'+steps+b'DDR3 keep 480 MHz\r\n',1)
 cap.feed(b'DDR selector ready\r\nChecking SD\r\nSD mounted\r\n',1.2)
 cap.feed(b'SD one-bit retry\r\nSD payload read\r\n',2)
 cap.feed(b'Selected SD\r\nFast SD / SD\r\n'+LINUX+b'ethergull login:',2.3)
 result = report(cap)
 assert result['sd_retry'] and result['payload_read_s']==0.8
+
+for source, outcome, expected in [
+        (b'factory record', b'validated 933 MHz', 'factory'),
+        (b'auto calibration', b'validated 933 MHz', 'measured'),
+        (b'auto calibration', b'fallback 480 MHz', 'fallback')]:
+    cap = Capture('fast-sd')
+    cap.feed(b'DDR3 start\r\n'+steps+b'DDR '+source+b'\r\nDDR3 933 MHz\r\n',1)
+    cap.feed(steps+b'DDR '+outcome+b'\r\nDDR selector ready\r\nChecking SD\r\nSD mounted\r\n',2)
+    cap.feed(b'SD payload read\r\nSelected SD\r\nFast SD / SD\r\n'+LINUX+b'ethergull login:',3)
+    result = report(cap)
+    assert result['ddr_calibration']==expected
+    assert result['ddr_mhz']==(480 if expected=='fallback' else 933)

@@ -32,7 +32,13 @@ def build():
         args.remove('earlycon=uart8250,mmio32,0x02600000')
         args.remove('loglevel=8')
         args.remove('ethergull_source=fel')
-        args.extend(['loglevel=4','ethergull_source='+source])
+        if route == 1:
+            args.append('ethergull_splash=0')
+        args.append('loglevel=4')
+        if route == 2:
+            # Installed NAND loader matches this exact bootargs suffix.
+            args.append('ethergull_splash=0')
+        args.append('ethergull_source='+source)
         subprocess.run([tool('fdtput'),'-t','s',path,'/chosen','bootargs',' '.join(args)],check=True)
         if route:
             candidate = bundle(route,path.read_bytes(),kernel)
@@ -42,6 +48,26 @@ def build():
     (folder/'zImage').write_bytes(kernel)
     (folder/'SHA256SUMS').write_text(''.join(
         f'{hashlib.sha256((folder/n).read_bytes()).hexdigest()}  {n}\n' for n in ('zImage','lume.dtb')))
+
+
+def maintenance_pair(images):
+    """Change only the RAM copy. Never package a writable SD or NAND DTB."""
+    import tempfile
+    from pathlib import Path
+    (addr, tree), kernel = images
+    if b'ethergull_source=fel\0' not in tree:
+        raise ValueError('maintenance needs a FEL tree')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)/'maint.dtb'
+        path.write_bytes(tree)
+        node = '/spi@4025000/flash@0/partitions/partition@720000'
+        reg = subprocess.check_output([tool('fdtget'), '-t', 'x', path, node, 'reg']).split()
+        if reg != [b'720000', b'f8e0000']:
+            raise ValueError('unexpected sys partition')
+        subprocess.run([tool('fdtput'), '-d', path, node, 'read-only'], check=True)
+        tree = path.read_bytes()
+        validate(kernel[1], tree)
+        return [(addr, tree), kernel]
 
 
 def staging(images):

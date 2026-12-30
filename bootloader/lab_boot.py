@@ -12,8 +12,8 @@ def check_clocks(word, fast):
     for addr, expected in ((0x02002340,0xb8002a00 if fast else 0xb8001400),
                            (0x08140018,0x03000000), (0x08140020,13)):
         check(word(addr)==expected, 'unexpected CPU PLL profile')
-    check(word(0x03120100) == (0x0e181f12 if fast else 0x090c100a)
-          and word(0x03120064) == (0x3800a4 if fast else 0x1d0054), 'unexpected DDR profile')
+    check(word(0x03120100) == (0x090c100a)
+          and word(0x03120064) == (0x1d0054), 'unexpected DDR profile')
 
 
 def pair(folder=IMAGES, *, fast=False):

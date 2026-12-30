@@ -1,0 +1,9 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Keep the NAND bad-block scan and UBI attach out of the boot path.
+set -eu
+[ "$(id -u)" = 0 ] && [ "$#" = 0 ] || exit 1
+if [ ! -d /sys/module/spinand ]; then
+    insmod /lib/spinand.ko
+fi
+exec /sbin/eg-attach

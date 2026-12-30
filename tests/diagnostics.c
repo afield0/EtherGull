@@ -38,5 +38,16 @@ int main(void)
     assert(d.drops==1);
     static Surface s;
     for (int page=0;page<DIAG_COUNT;page++) draw_diag(&s,&links,&d,&l,page,8);
+    static Surface original;
+    draw_diag(&original,&links,&d,&l,HEALTH,8);
+    d.temperatures=true;
+    d.cpu_mc=40500;
+    d.ddr_mc=41700;
+    draw_diag(&s,&links,&d,&l,HEALTH,8);
+    assert(memcmp(&s,&original,sizeof(s)));
+    original=s;
+    d.ddr_mc=50700;
+    draw_diag(&s,&links,&d,&l,HEALTH,8);
+    assert(memcmp(&s,&original,sizeof(s)));
     puts("QinQ, OT hints, RA, counters and diagnostic screens OK");
 }

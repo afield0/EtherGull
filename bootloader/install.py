@@ -17,6 +17,26 @@ OUT = ROOT / 'build/bootloader'
 ENTRY = 0x44001000
 
 
+def nand_reference(ref,tree):
+    """Parse an archived NAND payload for independent FEL readback checks."""
+    from linux_handoff import validate
+    if ref.startswith(b'EG01'):
+        import zlib
+        check(20<=len(ref)<=80*126976, 'bad EG01 size')
+        crc,route,d,k=struct.unpack_from('<4I',ref,4)
+        check(route==2 and d+k+20==len(ref) and zlib.crc32(ref[8:])==crc,
+              'bad NAND route, size or checksum')
+        tree,kernel=ref[20:20+d],ref[20+d:]
+    else:
+        check(ref.startswith(b'ANDROID!') and len(ref)>=2048, 'invalid Android reference')
+        size, = struct.unpack_from('<I',ref,8)
+        kernel=ref[2048:2048+size]
+        from compat import android_tree
+        tree=android_tree(tree,kernel)
+    validate(kernel,tree)
+    return tree,kernel
+
+
 def upload(command, addr, data):
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / 'upload.bin'
@@ -109,8 +129,11 @@ def main():
     parser.add_argument('--tuned', action='store_true', help='use bench Lume 100 MHz sample tap')
     parser.add_argument('--cache', action='store_true')
     parser.add_argument('--mhz', type=int, choices=[480,720,1008])
+    parser.add_argument('--maintenance', action='store_true', help='FEL only: enable writes to the bench sys partition')
     parser.add_argument('--stage-card', action='store_true', help='include the lab card files in RAM only')
     args = parser.parse_args()
+    if args.maintenance and (args.action!='boot-lab' or not args.fast or args.stage_card):
+        parser.error('--maintenance requires boot-lab --fast without --stage-card')
     if args.stage_card and (args.action!='boot-lab' or not args.fast):
         parser.error('--stage-card requires boot-lab --fast')
     if args.log and (args.action not in ('boot-smp','boot-lab') or args.log.exists()):
@@ -177,7 +200,7 @@ def main():
         from launch import LoginTimeout
         try:
             boot(command, read_ram, upload, args.console, args.log, lab=args.action=='boot-lab',
-                 fast=args.fast, stage_card=args.stage_card)
+                 fast=args.fast, stage_card=args.stage_card, maintenance=args.maintenance)
         except LoginTimeout as exc:
             print(exc)
             raise SystemExit(75) from exc
@@ -271,11 +294,7 @@ def main():
               f'expected {args.expect}, selected {source}')
         if args.reference and not dev:
             ref = args.reference.read_bytes()
-            check(ref.startswith(b'ANDROID!'), 'invalid Android reference')
-            size, = struct.unpack_from('<I', ref, 8)
-            kernel = ref[2048:2048+size]
-            from compat import android_tree
-            tree = android_tree(tree, kernel)
+            tree,kernel=nand_reference(ref,tree)
         else:
             kernel = (ROOT/'out/zImage').read_bytes()
         from linux_handoff import validate

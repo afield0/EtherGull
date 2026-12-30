@@ -6,9 +6,10 @@
 #include <linux/platform_device.h>
 #include <linux/phy.h>
 #include <linux/reset-controller.h>
+#include "temperature.h"
 
 struct lume_io {
-    void __iomem *pio, *ccu, *sid;
+    void __iomem *pio, *ccu, *sid, *fel;
     struct gpio_chip gpio;
     struct reset_controller_dev resets;
     spinlock_t lock;
@@ -153,8 +154,8 @@ static int lume_ethernet(struct platform_device *pdev, struct lume_io *io)
 static int lume_reset_set(struct reset_controller_dev *rc, unsigned long id, bool release)
 {
     struct lume_io *io = container_of(rc, struct lume_io, resets);
-    static const u16 offset[] = {0xf0c, 0xd0c, 0x140c, 0x141c};
-    u32 mask = id < 2 ? BIT(16) : BIT(17);
+    static const u16 offset[] = {0xf0c, 0xd0c, 0x140c, 0x141c, 0xf04};
+    u32 mask = (id == 2 || id == 3) ? BIT(17) : BIT(16);
     if (id >= ARRAY_SIZE(offset))
         return -EINVAL;
     lume_field(io->ccu + offset[id], mask, release ? mask : 0);
@@ -190,7 +191,24 @@ static ssize_t chip_id_show(struct device *dev, struct device_attribute *attr, c
                       readl(io->sid + 8), readl(io->sid + 12));
 }
 static DEVICE_ATTR_RO(chip_id);
-static struct attribute *lume_id_attrs[] = { &dev_attr_chip_id.attr, NULL };
+/* The GPL loader consumes this one-shot request before DDR training. */
+static ssize_t fel_request_store(struct device *dev, struct device_attribute *attr,
+                                 const char *buf, size_t count)
+{
+    struct lume_io *io = dev_get_drvdata(dev);
+    if (!sysfs_streq(buf, "efex"))
+        return -EINVAL;
+    if (readl(io->fel))
+        return -EBUSY;
+    writel(0x5a, io->fel);
+    if (readl(io->fel) != 0x5a)
+        return -EIO;
+    return count;
+}
+static DEVICE_ATTR_WO(fel_request);
+static struct attribute *lume_id_attrs[] = {
+    &dev_attr_chip_id.attr, &dev_attr_fel_request.attr, NULL
+};
 static const struct attribute_group lume_id_group = { .attrs = lume_id_attrs };
 
 static int lume_io_probe(struct platform_device *pdev)
@@ -214,10 +232,20 @@ static int lume_io_probe(struct platform_device *pdev)
     io->sid = devm_platform_ioremap_resource(pdev, 4);
     if (IS_ERR(io->sid))
         return PTR_ERR(io->sid);
+    io->fel = devm_platform_ioremap_resource(pdev, 5);
+    if (IS_ERR(io->fel))
+        return PTR_ERR(io->fel);
     platform_set_drvdata(pdev, io);
     err = devm_device_add_group(dev, &lume_id_group);
     if (err)
         return err;
+
+    /* SPI0, PC0..5. Match the ROM loader oscillator profile. */
+    lume_field(io->pio + 0x1b0, 0xfff, 0x555);
+    for (i = 0; i < 6; i++)
+        lume_mux(io, 2 * 32 + i, 3);
+    writel(1, io->ccu + 0xf04);
+    writel(BIT(31), io->ccu + 0xf00);
 
     /* SPI1, PD10 CS, PD11 CLK, PD12 MOSI. Keep PD13 disconnected. */
     lume_field(io->pio + 0x230, 3 << 20, 1 << 20);
@@ -244,7 +272,7 @@ static int lume_io_probe(struct platform_device *pdev)
     err = lume_ethernet(pdev, io);
     if (err)
         return err;
-    io->resets.nr_resets = 4;
+    io->resets.nr_resets = 5;
     err = devm_reset_controller_register(dev, &io->resets);
     if (err)
         return err;
@@ -253,6 +281,9 @@ static int lume_io_probe(struct platform_device *pdev)
         .init_valid_mask = lume_valid, .get = lume_get, .set = lume_set,
         .get_direction = lume_direction, .direction_output = lume_output,
     };
+    err = lume_temp_start(pdev, io->ccu);
+    if (err)
+        dev_warn(dev, "temperature monitoring unavailable: %d\n", err);
     return devm_gpiochip_add_data(dev, &io->gpio, io);
 }
 

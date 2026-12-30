@@ -7,18 +7,31 @@ export PATH="$PATH:/usr/sbin"
 loader=direct
 output=build/ethergull-sd.img
 case "${1:-}" in
+    --splash) loader=splash-trial; output=build/ethergull-splash-sd.img ;;
     --lab) loader=lab-card; output=build/ethergull-lab-sd.img ;;
     --fel) loader=fel-card; output=build/ethergull-fel-sd.img ;;
     --fast) loader=fast-card; output=build/ethergull-fast-sd.img ;;
     "") ;;
-    *) echo "Usage: $0 [--fast|--fel|--lab]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--fast|--fel|--lab|--splash]" >&2; exit 2 ;;
 esac
+if (( $# > 1 )); then
+    if [[ $# != 3 || $2 != --ssh-pub || ( $loader != lab-card && $loader != splash-trial ) ]]; then
+        echo 'Expected --lab or --splash followed by --ssh-pub FILE' >&2
+        exit 2
+    fi
+    key=$(experimental/lume/eg-ssh key "$3") || { echo "Invalid Ed25519 public key" >&2; exit 1; }
+fi
 make -C bootloader "$loader"
 if [[ $loader == fel-card ]]; then
     make -C bootloader fast-card sd-trial
 fi
-if [[ $loader == lab-card ]]; then
+if [[ $loader == lab-card || $loader == splash-trial ]]; then
     boot=build/upstream/loader/ddr-card.bin
+    payload=EGLAB.BIN
+    if [[ $loader == splash-trial ]]; then
+        boot=build/splash/ddr-card.bin
+        payload=EGSPLASH.BIN
+    fi
     python3 -B bootloader/lab_media.py
 else
     boot=build/bootloader/$loader.bin
@@ -35,11 +48,16 @@ truncate -s 240M "$tmp/fat"
 mkfs.vfat -F 32 -h 32768 -n ETHERGULL "$tmp/fat"
 files=(zImage linux.dtb felsd.dtb ethergull.ini)
 stage=build/sd
-if [[ $loader == lab-card ]]; then
+if [[ $loader == lab-card || $loader == splash-trial ]]; then
     stage=$tmp
-    cp build/upstream/images/fast/EGLAB.BIN "$stage/"
+    cp build/upstream/images/fast/EGLAB.BIN "$stage/$payload"
     printf 'mode=active\nchecks=yes\ninternet=yes\nipv6=yes\n' > "$stage/ethergull.ini"
-    files=(EGLAB.BIN ethergull.ini)
+    cp experimental/lume/SSH.TXT "$stage/"
+    files=("$payload" ethergull.ini SSH.TXT)
+    if [[ -n ${key:-} && $# == 3 ]]; then
+        printf '%s\n' "$key" > "$stage/ssh.pub"
+        files+=(ssh.pub)
+    fi
 elif [[ $loader != direct ]]; then
     stage=$tmp
     cp build/fast-sd.bin "$stage/EGDEV.BIN"

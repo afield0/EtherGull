@@ -13,7 +13,14 @@ choose_profile() {
     mount -t vfat -o ro,nodev,noexec,nosuid "$block" /mnt/profile || return 1
     file=/mnt/profile/ethergull.ini
     if [ -f "$file" ] && [ "$(head -c 4097 "$file" | wc -c)" -le 4096 ]; then
-        eg-profile "$file"
+        profile=$(eg-profile "$file")
+        case "$profile" in
+            "active "*" CARD "*|"development "*" CARD "*)
+                if [ -x /bin/eg-ssh ] && /bin/eg-ssh key /mnt/profile/ssh.pub >/run/gull.tmp; then
+                    mv /run/gull.tmp /run/gull.pub
+                fi ;;
+        esac
+        echo "$profile"
     else
         echo 'silent no no - - - INVALID no'
     fi
@@ -52,6 +59,11 @@ while :; do
     echo "$dev" >/run/eg-port
     udhcpc -f -i "$dev" -p /run/eg-v4.pid -A 15 >/run/eg-v4.log 2>&1 &
     v4=$!
+    sshpid=
+    if [ -s /run/gull.pub ] && [ -x /bin/eg-ssh ]; then
+        /bin/eg-ssh serve "$dev" >/run/eg-ssh.log 2>&1 &
+        sshpid=$!
+    fi
     v6=
     if [ "$ipv6" = yes ]; then
         echo 0 >"/proc/sys/net/ipv6/conf/$dev/disable_ipv6"
@@ -71,7 +83,7 @@ while :; do
         fi
         sleep 1
     done
-    kill "$v4" $v6 $probe $web 2>/dev/null
+    kill "$v4" $v6 $probe $web $sshpid 2>/dev/null
     wait
     echo 1 >"/proc/sys/net/ipv6/conf/$dev/disable_ipv6"
     interface="$dev" /usr/share/udhcpc/default.script deconfig

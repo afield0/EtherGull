@@ -53,6 +53,15 @@ static void addresses(Diagnostics *d, const char *dev)
     }
 }
 
+static bool read_temperature(const char *path, int *value)
+{
+    FILE *f=fopen(path,"r");
+    if (!f) return false;
+    bool valid=fscanf(f,"%d",value)==1 && *value>=-40000 && *value<=150000;
+    fclose(f);
+    return valid;
+}
+
 void read_diag(Diagnostics *d,const Links *links,int64_t now)
 {
     int i=links->active;
@@ -70,6 +79,8 @@ void read_diag(Diagnostics *d,const Links *links,int64_t now)
             d->rate=(double)(p->rx_errors-d->rx+p->tx_errors-d->tx)/(now-d->sample);
         d->rx=p->rx_errors;
         d->tx=p->tx_errors;
+        d->temperatures=read_temperature("/run/lume-hwmon/temp1_input",&d->cpu_mc) &&
+                        read_temperature("/run/lume-hwmon/temp2_input",&d->ddr_mc);
         d->sample=now;
     }
     const char *dev=i?"eth1":"eth0";

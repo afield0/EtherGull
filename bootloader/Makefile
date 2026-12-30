@@ -346,8 +346,8 @@ ddr-selector: | $(OUT)
 	    -Wl,--defsym,fast_select_launch=1,--defsym,sd_launch=1,--defsym,select_launch=1,-T,fel.ld \
 	    fel.S rehearse_selection.c uart.c $(FAST_MEDIA) -o $(OUT)/ddr-media.elf
 	$(OBJCOPY) -O binary $(OUT)/ddr-media.elf $(OUT)/ddr-media.bin
-	$(CC) $(FAST_FLAGS) -Wa,-I$(OUT) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c \
-	    linux-entry.S uart.c ddr_selector.c ddr_selector.S -o $(OUT)/ddr-selector.elf
+	$(CC) $(FAST_FLAGS) $(NAND_EXTRA) -Wa,-I$(OUT) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c \
+	    linux-entry.S uart.c ddr_selector.c ddr_selector.S $(SPLASH_SRC) -o $(OUT)/ddr-selector.elf
 	$(OBJCOPY) -O binary $(OUT)/ddr-selector.elf $(OUT)/ddr-selector.raw
 	$(PYTHON) -B image.py pack $(OUT)/ddr-selector.raw $(OUT)/ddr-selector.bin
 
@@ -370,7 +370,7 @@ fel-card: | $(OUT)
 
 .PHONY: lab-card
 lab-card:
-	$(MAKE) sd-trial OUT=../build/upstream/loader CARD_EXTRA=-DLAB_CARD
+	$(MAKE) sd-trial OUT=../build/upstream/loader CARD_EXTRA="-DLAB_CARD -DDDR_CAL"
 
 CARD_FLAGS := $(DIRECT_FLAGS) $(CARD_EXTRA) -DFAST_BOOT -DNAND_BOOT -DSD_ONLY -DDDR_SELECTOR
 sd-trial: | $(OUT)
@@ -378,7 +378,7 @@ sd-trial: | $(OUT)
 	    fel.S rehearse_selection.c uart.c fast.c cache.S sd.c selection.c -o $(OUT)/card-media.elf
 	$(OBJCOPY) -O binary $(OUT)/card-media.elf $(OUT)/card-media.bin
 	$(CC) $(CARD_FLAGS) -Wa,-I$(OUT) -Wl,-T,sram.ld entry.S ddr.c cpu_clock.c boot_sd.c \
-	    linux-entry.S uart.c ddr_selector.c ddr_selector.S -o $(OUT)/ddr-card.elf
+	    linux-entry.S uart.c ddr_selector.c ddr_selector.S $(if $(findstring -DDDR_CAL,$(CARD_EXTRA)),nand.c) $(SPLASH_SRC) -o $(OUT)/ddr-card.elf
 	$(OBJCOPY) -O binary $(OUT)/ddr-card.elf $(OUT)/ddr-card.raw
 	$(PYTHON) -B image.py pack $(OUT)/ddr-card.raw $(OUT)/ddr-card.bin
 	$(CC) $(ARCH) -DSD_ONLY -Wa,-I$(OUT) -c fel_reset.S -o $(OUT)/fel-reset-sd.o
@@ -398,3 +398,57 @@ test-lab-card:
 
 test-lab-nand: ddr-selector
 	$(PYTHON) -B test_ddr_media.py $(OUT) $(NM) "$(PINS)" lab
+
+.PHONY: splash-trial
+HOSTCC ?= cc
+RV_PREFIX ?= riscv64-unknown-elf-
+SPLASH := ../experimental/splash
+SOUT := ../build/splash
+splash-trial: splash-firmware
+	$(MAKE) sd-trial OUT=$(SOUT) CARD_EXTRA="-DLAB_CARD -DDDR_CAL -DE907_SPLASH $(SPLASH_TEST)" \
+	    SPLASH_SRC="$(SPLASH)/arm.c $(SPLASH)/embed.S -I."
+
+.PHONY: splash-firmware splash-nand
+splash-firmware:
+	mkdir -p $(SOUT)
+	$(HOSTCC) $(ART_FLAGS) -Os -I../src $(SPLASH)/art.c ../src/graphics.c -o $(SOUT)/art
+	$(SOUT)/art > $(SOUT)/splash.rle
+	$(RV_PREFIX)gcc $(ART_FLAGS) -march=rv32imc_zicsr -mabi=ilp32 -ffreestanding -nostdlib -Wall -Werror -Os \
+	    -Wl,--build-id=none,--no-relax,-T,$(SPLASH)/rv.ld -Wa,-I$(SOUT) \
+	    $(SPLASH)/start.S $(SPLASH)/rv.c -o $(SOUT)/rv.elf
+	$(RV_PREFIX)objcopy -O binary $(SOUT)/rv.elf $(SOUT)/rv.bin
+
+splash-nand:
+	$(MAKE) splash-firmware SOUT=../build/splash-nand ART_FLAGS=-DCOMPACT
+	$(MAKE) ddr-selector OUT=../build/splash-nand NAND_EXTRA="-DE907_SPLASH -DDDR_SAFE -mthumb" \
+	    SPLASH_SRC="$(SPLASH)/arm.c $(SPLASH)/embed.S -I."
+	$(CC) $(ARCH) -Wa,-I../build/splash-nand -c fel_reset.S -o ../build/splash-nand/fel-reset.o
+	$(OBJCOPY) -j .text -O binary ../build/splash-nand/fel-reset.o ../build/splash-nand/fel-reset.bin
+
+.PHONY: test-splash
+test-splash:
+	$(PYTHON) -B test_fel_reset.py $(SOUT) sd-trial
+	$(PYTHON) -B test_splash.py $(SOUT) $(NM)
+
+.PHONY: splash-ram
+splash-ram:
+	$(CC) $(CFLAGS) -mthumb -I. -Wa,-I../build/splash-nand -nostdlib -static \
+	    -Wl,--build-id=none,--defsym,fast_boot_launch=1,--defsym,sd_launch=1,-T,fel.ld \
+	    fel.S $(SPLASH)/rehearse.c $(SPLASH)/arm.c $(SPLASH)/embed.S uart.c linux-entry.S \
+	    -o ../build/splash-nand/ram.elf
+	$(OBJCOPY) -O binary ../build/splash-nand/ram.elf ../build/splash-nand/ram.bin
+
+.PHONY: test-splash-sd test-splash-nand
+test-splash-sd: test-splash
+	$(PYTHON) -B test_fast_card.py $(SOUT) $(NM) splash
+
+test-splash-nand:
+	$(PYTHON) -B test_fel_reset.py ../build/splash-nand
+	$(PYTHON) -B test_splash.py ../build/splash-nand $(NM) nand
+	$(PYTHON) -B test_ddr_media.py $(OUT) $(NM) "$(PINS)" splash
+
+
+.PHONY: test-ddr-cal
+test-ddr-cal: | $(OUT)
+	$(HOSTCC) -O2 -Wall -Wextra -Werror test_ddr_record.c -o $(OUT)/test-ddr-record
+	$(OUT)/test-ddr-record

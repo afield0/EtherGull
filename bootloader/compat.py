@@ -36,8 +36,9 @@ def android_tree(direct, kernel):
     if direct.count(b'maxcpus=4 ') != 1:
         raise ValueError("missing unique production CPU limit")
     # The installed build 27 also carries the native T153 SMP entry.
+    native_production = '217289ebd16ede453188fd2a80a38a07539d1d6fdb689c8c797eac4d66bd7899'
     native27 = 'f0b0b66ddda4cb411ee6d4aa5f8ddcb468a5fc5a08c2821b275640720e9676d6'
-    if kernel != (ROOT/'out/zImage').read_bytes() and hashlib.sha256(kernel).hexdigest()!=native27:
+    if kernel != (ROOT/'out/zImage').read_bytes() and hashlib.sha256(kernel).hexdigest() not in (native27,native_production):
         return direct.replace(b'maxcpus=4 ', b'maxcpus=1 ')
     return direct
 

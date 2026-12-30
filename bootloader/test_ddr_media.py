@@ -81,3 +81,13 @@ if sys.argv[4:] == ['lab']:
     run(b'',(lab/'EGLAB.BIN').read_bytes(),0)
     run(card,candidate,1)
     print('Pinned ARM selector accepted 6.18 NAND, refused bad CRC and wrong route, honored 5.10 SD override')
+
+if sys.argv[4:] == ['splash']:
+    lab = out.parent/'splash-nand'
+    assert code == (lab/'ddr-media.bin').read_bytes() == (pins/'ddr-media.bin').read_bytes()
+    assert (lab/'ddr-selector.bin').read_bytes().count(code)==1
+    candidate = (lab/'boot.eg01').read_bytes()
+    run(b'',candidate,2,lab)
+    run(b'',damaged(candidate),0)
+    run(card,candidate,1)
+    print('Both NAND selectors accept the 5.10 splash bundle, reject corruption and honor SD')

@@ -7,7 +7,8 @@ typedef struct {
     char loss[12], avg[16], answer[16], global[46], dhcp6[46];
     char speed[8], vlan[8], router[16];
     char ping_loss[2][12], ping_avg[2][16], ncsi[16], web[16];
-    bool internet;
+    bool internet, temperatures;
+    int cpu_mc, ddr_mc;
     unsigned lease, drops;
     int64_t since, sample, rx, tx;
     double rate;

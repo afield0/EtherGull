@@ -137,7 +137,8 @@ def recovery(linux, vendor, stuck=False):
         cpu.emu_stop()
     cpu.hook_add(UC_HOOK_CODE,stop,None,symbols['stage1'],symbols['stage1'])
     for attempt in range(2):
-        cpu.emu_start(0x40000,0x20,count=100)
+        # Include the SRAM page buffer in the reset-time BSS clear.
+        cpu.emu_start(0x40000,0x20,count=100+3*((symbols["bss_end"]-symbols["bss_start"])//4))
         requested = linux==0x5a or vendor==0x5aa5a55a
         target = 0x20 if requested and not (stuck or attempt) else symbols['stage1']
         assert cpu.reg_read(UC_ARM_REG_PC)==target

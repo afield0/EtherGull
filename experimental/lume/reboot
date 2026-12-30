@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# PID 1 is our shell, not BusyBox init.
+set -eu
+[ "$(id -u)" = 0 ] && [ "$#" = 0 ] || exit 1
+sync
+case "$0" in
+    */eg-fel) echo efex >/sys/bus/platform/devices/3604000.board-io/fel_request ;;
+esac
+exec /bin/busybox reboot -f

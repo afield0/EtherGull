@@ -18,7 +18,7 @@ def manifest(images):
     return ''.join(f'{hashlib.sha256(data).hexdigest()}  {addr:#x}\n' for addr,data in images)
 
 
-def boot(command, read_ram, upload, console, log_path=None, *, lab=False, fast=False, stage_card=False):
+def boot(command, read_ram, upload, console, log_path=None, *, lab=False, fast=False, stage_card=False, maintenance=False):
     import serial
     from launch import ENTRY, enter, preflight
     preflight(command, read_ram)
@@ -26,6 +26,10 @@ def boot(command, read_ram, upload, console, log_path=None, *, lab=False, fast=F
         import lab_boot
         lab_boot.check_clocks(lambda addr: int.from_bytes(read_ram(command,addr,4),'little'),fast)
         images = lab_boot.pair(fast=fast)
+        if maintenance:
+            check(fast and not stage_card, 'maintenance requires a standalone FEL RAM session')
+            from lab_media import maintenance_pair
+            images = maintenance_pair(images)
         if stage_card:
             from lab_media import staging
             images = staging(images)
