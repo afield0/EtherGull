@@ -134,9 +134,9 @@ Use one setting per line with no section header. Include mode. The defaults for 
 
 ### Reading the results
 
-- Pages rotate every five seconds. IP and local tests appear on the configured interface. Lease is the duration granted. NO REPLY means the echo requests went unanswered. NO-PTR means DNS answered NXDOMAIN for the gateway reverse lookup. Neither result alone establishes that the network is down.
+- Pages rotate every five seconds by default. [Screen settings](../README.md#screen-rotation) allow individual durations and hidden pages. IP and local tests appear on the configured interface. Lease is the duration granted. NO REPLY means the echo requests went unanswered. NO-PTR means DNS answered NXDOMAIN for the gateway reverse lookup. Neither result alone establishes that the network is down.
 - The VLAN page separates the LLDP PVID and CDP native VLAN from up to four observed tag IDs over 120 seconds. A profile checks the advertised VLAN. Conflicting advertisements fail that check. WAIT means evidence is missing.
-- Link health shows time since the observed link came up, drops since app start and combined RX/TX errors per second sampled over at least five seconds. The MAE0621A driver lacks pair testing.
+- Link Health shows local and remote gigabit receiver status, idle and CRC errors, carrier drops and uptime. System shows time since the observed link came up, drops since app start and combined RX/TX errors per second sampled over at least five seconds. The MAE0621A driver lacks pair testing.
 - IPv6 separates the first prefix in a recent router advertisement, the automatic address and the DHCPv6 address. The listener must see a fresh advertisement after an app restart.
 - OT hints use PROFINET, EtherCAT and GOOSE EtherTypes plus common Modbus TCP and EtherNet/IP ports. These are passive indicators only. The source count covers up to 16 distinct MACs per link session. Protocol indicators age out after 120 seconds. No payloads are logged.
 - The profile page appears when expectations are set. A missing IP result in Silent mode remains unverified.

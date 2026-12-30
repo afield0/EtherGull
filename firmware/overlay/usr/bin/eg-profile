@@ -16,6 +16,8 @@ BEGIN { mode="silent"; probes="yes"; web="yes"; v6="yes"; eth0="yes"; eth1="yes"
  else if(k=="internet" && v~/^(yes|no)$/) web=v
  else if(k=="ipv6" && v~/^(yes|no)$/) v6=v
  else if(k=="vlan" && v~/^[1-9][0-9]*$/ && v+0<=4094) vlan=v
+ else if(k~/^screen_(link|health|ipv4|lldp|cdp|internet|checks|profile|vlan|ipv6|ot|system)$/ && v~/^([0-9]|[1-5][0-9]|60)$/)
+   timings=timings " " substr(k,8) ":" v
  else if(k=="speed" && v~/^(10|100|1000)$/) speed=v
  else if(k=="gateway" && split(v,a,"[.]")==4) {
    for(i=1;i<=4;i++) if(a[i]!~/^[0-9]+$/ || a[i]+0>255 || length(a[i])>3) bad=1
@@ -24,5 +26,5 @@ BEGIN { mode="silent"; probes="yes"; web="yes"; v6="yes"; eth0="yes"; eth1="yes"
 }
 END {
  if(bad || !seen["mode"]) { print "silent no no - - - INVALID no no no"; exit 1 }
- print mode,probes,v6,(speed?speed:"-"),(vlan?vlan:"-"),(gw?gw:"-"),"CARD",web,eth0,eth1
+ print mode,probes,v6,(speed?speed:"-"),(vlan?vlan:"-"),(gw?gw:"-"),"CARD",web,eth0,eth1 timings
 }' "$1"

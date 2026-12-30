@@ -27,6 +27,8 @@ static Port sample(int i, int fd)
         .state = carrier == 1 ? UP : carrier == 0 ? DOWN : MISSING,
         .rx_errors = value(i, "statistics/rx_errors"),
         .tx_errors = value(i, "statistics/tx_errors"),
+        .crc_errors = value(i, "statistics/rx_crc_errors"),
+        .carrier_drops = value(i, "carrier_down_count"),
     };
     struct ethtool_cmd cmd = {.cmd = ETHTOOL_GSET};
     struct ifreq req = {0};
@@ -56,6 +58,8 @@ static Port sample(int i, int fd)
         int64_t speed = value(i, "speed");
         if (speed > 0 && speed <= 1000) p.mbps = speed;
     }
+    if (p.state == UP && p.mbps == 1000)
+        read_phy(fd, req.ifr_name, p.mbps, &p.phy);
     return p;
 }
 

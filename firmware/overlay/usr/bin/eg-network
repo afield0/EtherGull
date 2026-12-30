@@ -36,7 +36,7 @@ sleep 1
 config=$(choose_profile) || config='silent no no - - - INVALID no no no'
 [ -n "$config" ] || config='silent no no - - - INVALID no no no'
 echo "$config" >/run/eg-profile
-read -r mode checks ipv6 speed vlan router source internet eth0 eth1 </run/eg-profile
+read -r mode checks ipv6 speed vlan router source internet eth0 eth1 timings </run/eg-profile
 configure_port() {
     if [ "$2" = yes ]; then
         ip link set dev "$1" up || return 1

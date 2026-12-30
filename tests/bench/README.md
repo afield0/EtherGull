@@ -60,3 +60,32 @@ tests/bench/uplink.sh enx020000000001 02:00:00:00:00:02 120
 ```
 
 Substitute the USB adapter and the board's eth1 MAC. This helper supplies DHCP and pins DNS answers for the four probe hostnames to public IPv4 addresses resolved on the PC at startup. The temporary namespace permits the board's two ping targets, NTP, Microsoft HTTP and HTTPS. It uses pasta for outbound traffic, with no host port forwarding. It leaves the host's firewall and default route alone. The board still verifies TLS. Check for zero loss, portal NONE and HTTPS PASS on the board. This test exercises selected Internet endpoints through a proxy and does not test an upstream DHCP server, real VLAN tags or general Internet routing. For fresh DHCP after switching fixtures, bounce eth1 or reconnect the second cable. Keep the PoE cable connected.
+
+## Read both PHYs over SSH
+
+Use a [card with an SSH public key](../../experimental/lume/README.md#ssh-from-a-card)
+and Development mode for the direct laptop link. Leave both data ports enabled
+if you want both samples. No DHCP server is needed with IPv6 link-local SSH.
+Include the laptop interface scope in the address, for example
+`fe80::1234%enx00249b7227b0`. Verify the per-boot SSH host key before use.
+
+From the repository root after building the userspace toolchain, set `BOARD`
+to the board address and use your configured SSH identity.
+
+```sh
+build/br/host/bin/arm-linux-gcc -Os -Wall -Wextra -s tests/bench/phy-status.c -o build/phy-status
+ssh "gull@$BOARD" 'umask 077 && cat >phy-status && chmod 700 phy-status' <build/phy-status
+ssh "gull@$BOARD" 'sudo -n ./phy-status'
+```
+
+The probe uses read-only MII ioctls on running interfaces. It skips gigabit
+receiver diagnostics when negotiation or link is incomplete, speed differs,
+or test mode or internal loopback is active. A disabled interface may return
+an ioctl error. The other interface is still sampled.
+
+On the [MAE0621A](https://datasheet.lcsc.com/datasheet/pdf/5833ccf2763ac7078998bb4905d15a03.pdf?productCode=C49308069#page=37),
+register 10 reports the local clock role, local and partner receiver status,
+and an idle error count that saturates at 255. These are snapshots. Linux
+also reads PHY status, so do not treat samples as lifetime totals. Compare
+with carrier changes, CRC errors and a checked data transfer. A clean sample
+does not identify cable pinout, length or individual pair faults.

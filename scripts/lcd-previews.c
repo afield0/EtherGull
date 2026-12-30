@@ -49,5 +49,8 @@ int main(void)
     save("internet.rgb");
     draw_diag(&frame, &links, &diag, &listener, POLICY, 10);
     save("profile.rgb");
+    links.ports[1].phy=(Phy){.valid=1,.status=0x3800};
+    draw_diag(&frame, &links, &diag, &listener, HEALTH, 124);
+    save("health.rgb");
     return 0;
 }

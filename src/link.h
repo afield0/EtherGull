@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 #include "graphics.h"
+#include "phy.h"
 #include "discovery.h"
 
 enum Carrier { MISSING, DOWN, UP, DISABLED };
@@ -10,7 +11,8 @@ typedef struct {
     unsigned mbps;
     char mac[18];
     enum Setting full, autoneg;
-    int64_t rx_errors, tx_errors;
+    int64_t rx_errors, tx_errors, crc_errors, carrier_drops;
+    Phy phy;
 } Port;
 #ifndef EG_VERSION
 #define EG_VERSION "DEV"

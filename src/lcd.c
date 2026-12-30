@@ -218,8 +218,8 @@ static void live(void)
     printf("EtherGull %s bootloader / kernel: %s\n", EG_VERSION, boot_route(command_line));
     Diagnostics diag[2] = {0};
     Listener listeners[2] = {0};
-    int64_t page_start = 0;
-    int last_page = 0, last_drawn = -99;
+    Rotation rotation = {.page=LINK_PAGE};
+    int last_drawn = -99;
     int inherited = 0;
 #ifdef EG_BOOT_SPLASH
     // Only the SD lab loader sets this after a completed frame and E907 reset.
@@ -256,10 +256,6 @@ static void live(void)
         int64_t now = ts.tv_sec;
         for (int i=0; i<2; ++i)
             update_listener(&listeners[i], i, links.ports[i].state == UP, now);
-        if (old.active != links.active || old.ports[links.active].state != p->state) {
-            page_start = now;
-            last_page = 0;
-        }
         Listener *l=&listeners[links.active];
         Diagnostics *d=&diag[links.active];
         for (int i=0;i<2;i++) {
@@ -267,26 +263,8 @@ static void live(void)
             view.active=i;
             read_diag(&diag[i],&view,now);
         }
-        int pages[3+DIAG_COUNT]={-1}, count=1;
-        if (p->state==UP) {
-            if (d->selected) pages[count++]=ADDRESS;
-            for (int i=0;i<PROTOCOLS;i++)
-                if (lookup(&l->cache,i,now)) pages[count++]=-2-i;
-            if (d->internet) pages[count++]=INTERNET;
-            if (d->selected) pages[count++]=CHECKS;
-            if (strcmp(d->speed,"-") || strcmp(d->vlan,"-") || strcmp(d->router,"-"))
-                pages[count++]=POLICY;
-            pages[count++]=VLAN;
-            if ((d->v6 && d->selected) || l->ra_until>now || *d->global) pages[count++]=IPV6;
-            if (l->sources) pages[count++]=INDUSTRIAL;
-            pages[count++]=HEALTH;
-        }
-        if (last_page>=count) last_page=0;
-        if (now-page_start>=5 && count>1) {
-            last_page=(last_page+1)%count;
-            page_start=now;
-        }
-        int page=pages[last_page];
+        bool reset=initial || old.active!=links.active || old.ports[links.active].state!=p->state;
+        int page=rotate_page(&rotation,d,l,now*1000+ts.tv_nsec/1000000,reset);
         if (page>=0) draw_diag(&next,&links,d,l,page,now);
         else if (page<-1) draw_neighbor(&next,&links,lookup(&l->cache,-2-page,now));
         else {
@@ -313,7 +291,9 @@ static void live(void)
         }
         // Link notifications wake immediately. Poll statistics once a second
         // even if netlink is absent or a notification is lost.
-        int ready = poll(&watch, 1, 1000);
+        if (clock_gettime(CLOCK_MONOTONIC, &ts)) fail("monotonic clock");
+        int64_t remaining = rotation.end_ms - (ts.tv_sec*1000LL + ts.tv_nsec/1000000);
+        int ready = poll(&watch, 1, remaining <= 0 ? 0 : remaining < 1000 ? (int)remaining : 1000);
         if (ready < 0 && errno != EINTR) fail("link poll");
         if (ready > 0) {
             char buf[4096];

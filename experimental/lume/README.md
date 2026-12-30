@@ -24,7 +24,7 @@ Dropbear binds to the selected interface on port 22. Password authentication and
 
 ## Temperature monitoring
 
-The 6.18 image starts the [T153 sensor driver](temperature.h) at boot. Link Health adds CPU and DDR temperatures when readings are available. Run `eg-temp` over SSH or serial for current and peak readings in °C. Any user can read the underlying Linux hwmon files.
+The 6.18 image starts the [T153 sensor driver](temperature.h) at boot. The System screen adds CPU and DDR temperatures when readings are available. Run `eg-temp` over SSH or serial for current and peak readings in °C. Any user can read the underlying Linux hwmon files.
 
 ```sh
 eg-temp

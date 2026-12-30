@@ -186,7 +186,7 @@ static const char *match(const char *wanted,const char *got)
 
 void draw_diag(Surface *s,const Links *links,const Diagnostics *d,const Listener *l,int page,int64_t now)
 {
-    static const char *titles[]={"IPV4 / DHCP","LOCAL TESTS","VLAN","LINK HEALTH","IPV6","OT HINTS","PROFILE","INTERNET"};
+    static const char *titles[]={"IPV4 / DHCP","LOCAL TESTS","VLAN","LINK HEALTH","IPV6","OT HINTS","PROFILE","INTERNET","SYSTEM"};
     header(s,links);
     const char *mode=!strcmp(d->mode,"development")?"DEV":!strcmp(d->mode,"active")?"ACTIVE":
                      !strcmp(d->mode,"silent")?"SILENT":"WAIT";
@@ -243,6 +243,36 @@ void draw_diag(Surface *s,const Links *links,const Diagnostics *d,const Listener
         }
         break;
     case HEALTH: {
+        const Port *p=&links->ports[links->active];
+        const Phy *phy=&p->phy;
+        unsigned idle=phy->status & 255;
+        const char *unknown=p->mbps && p->mbps<1000?"N/A":"--";
+        const char *rx[]={"CHECK","OK"};
+        const char *labels[]={"LOCAL RX","REMOTE RX","IDLE ERR","CRC ERR","DROPS","UP TIME"};
+        char crc[24]="--",drops[24],uptime[24];
+        if (p->crc_errors>=0) snprintf(crc,sizeof(crc),"%lld",(long long)p->crc_errors);
+        snprintf(drops,sizeof(drops),"%lld",p->carrier_drops>=0?(long long)p->carrier_drops:(long long)d->drops);
+        snprintf(uptime,sizeof(uptime),"%lld S",(long long)(now-d->since));
+        snprintf(x,sizeof(x),"%u%s",idle,idle==255?"+":"");
+        const char *values[]={
+            phy->valid?rx[!!(phy->status & LPA_1000LOCALRXOK)]:unknown,
+            phy->valid?rx[!!(phy->status & LPA_1000REMRXOK)]:unknown,
+            phy->valid?x:unknown,crc,drops,uptime
+        };
+        bool warn[]={phy->valid && !(phy->status & LPA_1000LOCALRXOK),
+                     phy->valid && !(phy->status & LPA_1000REMRXOK),
+                     phy->valid && idle,p->crc_errors>0,strcmp(drops,"0")!=0,false};
+        for (int i=0;i<6;i++) {
+            int top=72+i*41;
+            if (!(i%2)) rect(s,0,top,WIDTH,41,PANEL);
+            int scale=text_width(values[i],2)>105?1:2;
+            text_at(s,10,top+13,2,MUTED,labels[i]);
+            int color=warn[i]?AMBER:i<2 && phy->valid?MINT:ICE;
+            text_at(s,WIDTH-10-text_width(values[i],scale),top+(scale==2?13:17),scale,color,values[i]);
+        }
+        break;
+    }
+    case SYSTEM: {
         int height=d->temperatures?41:62;
         snprintf(x,sizeof(x),"%lld S",(long long)(now-d->since));
         spaced_row(s,0,"STABLE",x,height);

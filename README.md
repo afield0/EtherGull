@@ -29,7 +29,7 @@ EtherGull also includes a board support project for the **Luckfox Lume (Allwinne
 
 With the compatible PoE module fitted, the PoE jack (`eth0`) supplies both data and power. To keep PoE power while testing only the **second jack** (`eth1`), use the [bench profile](tests/bench/ethergull.ini) with the current firmware. Use one power source at a time, following the [Luckfox PoE guidance](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/POE/).
 
-The following modes describe the current source build. The link page shows the mode, and an underline marks the displayed port. Green means carrier is present, amber means no carrier and grey means the interface is unavailable. With a link up, available pages rotate every five seconds.
+The following modes describe the current source build. The link page shows the mode, and an underline marks the displayed port. Green means carrier is present, amber means no carrier and grey means the interface is unavailable. With a link up, available pages rotate every five seconds by default. [Change screen timings](#screen-rotation) in the card profile.
 
 | Mode | Network behaviour |
 | --- | --- |
@@ -86,17 +86,37 @@ gateway=192.0.2.1
 
 Omit expectations you don't need. They control comparisons only. Set `checks=no` to turn off both local and public probes while retaining address assignment. Set `ipv6=no` for IPv4-only testing. [Profile syntax and limits](docs/development-image.md#technician-setup)
 
+### Screen rotation
+
+In firmware newer than RC1, set each screen to **1–60 whole seconds** or **0** to hide it. Omitted screens use five seconds. For example, add these lines to a valid `ethergull.ini` to hold Link Health longer and hide OT hints.
+
+```ini
+screen_link=3
+screen_health=10
+screen_ot=0
+```
+
+The [sample profile](firmware/ethergull.ini) lists all 12 settings in display order. The [offline configurator](site/index.html) writes only overrides. RC1 rejects these new keys and enters Silent mode with **SD ERR**.
+
+Hiding a page leaves its network tests and listening behavior unchanged. Pages still need the relevant data or port. Link is the fallback with no carrier or no eligible screens. Reboot after changing the file.
+
+![Link Health preview with two healthy receivers, zero errors and 124 seconds of uptime](docs/health-preview.png)
+
+**Reading Link Health.** Local RX describes the Lume receiver. Remote RX is the partner's report. Both and the idle error count require a negotiated gigabit link. `N/A` indicates a lower speed and `--` means the status could not be verified. The idle counter is a snapshot that saturates at `255+`. CRC errors and carrier drops are interface totals since initialization. Up time starts when the display observes carrier. A clean sample cannot certify a cable.
+
 ### Reading the display
 
 | IPv4 lease | Internet tests | Profile checks |
 | --- | --- | --- |
 | ![DHCP lease for 192.0.2.42 with gateway and DNS servers](docs/address-preview.png) | ![Cloudflare and Google respond with zero loss, Microsoft HTTPS passes and no captive portal is detected](docs/internet-preview.png) | ![Speed, VLAN 78 and gateway match the configured profile](docs/profile-preview.png) |
 
-*These simulated results show Active mode on ETH1. Run [scripts/lcd-previews.sh](scripts/lcd-previews.sh) with a native C compiler and FFmpeg to regenerate all six previews.*
+*These simulated results show Active mode on ETH1. Run [scripts/lcd-previews.sh](scripts/lcd-previews.sh) with a native C compiler and FFmpeg to regenerate all seven previews.*
 
 | Page | What to look for |
 | --- | --- |
-| Link and health | Speed, duplex, autonegotiation, both local MAC addresses and RX/TX errors. Link Health shows stable time, drops, recent error rate and configuration source. The 6.18 build also shows [CPU and DDR temperatures](experimental/lume/README.md#temperature-monitoring). |
+| Link | Speed, duplex, autonegotiation, both local MAC addresses and RX/TX errors. |
+| Link Health | Receiver status, idle errors, CRC errors, carrier drops and link uptime. |
+| System | Stable time, observed drops, recent error rate, configuration source and [CPU and DDR temperatures](experimental/lume/README.md#temperature-monitoring). |
 | LLDP and CDP | Switch name, port ID, management address and advertised VLAN. Pages appear when advertisements arrive and expire with their advertised lifetime. |
 | VLAN | Compare LLDP PVID and CDP native VLAN with up to four tag IDs observed in the last 120 seconds. An access port may deliver untagged traffic. |
 | IPv4 / DHCP | Address, mask, gateway, DNS servers and granted lease duration. The local tests page also shows the DHCP server. |

@@ -6,6 +6,62 @@
 #include <string.h>
 #include <unistd.h>
 
+// Names are shared with the card parser. Preserve page identity when a
+// neighbor appears or expires in the middle of another screen's interval.
+static const struct { int page; const char *name; } order[] = {
+    {LINK_PAGE,"link"}, {HEALTH,"health"}, {ADDRESS,"ipv4"},
+    {LLDP_PAGE,"lldp"}, {CDP_PAGE,"cdp"}, {INTERNET,"internet"},
+    {CHECKS,"checks"}, {POLICY,"profile"}, {VLAN,"vlan"},
+    {IPV6,"ipv6"}, {INDUSTRIAL,"ot"}, {SYSTEM,"system"}
+};
+_Static_assert(sizeof(order)/sizeof(*order)==PAGE_COUNT,"screen table");
+
+void screen_times(Diagnostics *d, const char *settings)
+{
+    memset(d->seconds,5,sizeof(d->seconds));
+    char name[20];
+    int seconds, consumed;
+    while (sscanf(settings," %19[a-z0-9]:%d%n",name,&seconds,&consumed)==2) {
+        if (seconds>=0 && seconds<=60)
+            for (int i=0;i<PAGE_COUNT;i++)
+                if (!strcmp(name,order[i].name)) d->seconds[i]=seconds;
+        settings+=consumed;
+    }
+}
+
+int rotate_page(Rotation *r,const Diagnostics *d,const Listener *l,int64_t ms,bool reset)
+{
+    int64_t now=ms/1000;
+    bool available[PAGE_COUNT]={0};
+    int current=-1;
+    for (int i=0;i<PAGE_COUNT;i++) {
+        int page=order[i].page;
+        if (page==r->page) current=i;
+        if (!d->up || !d->seconds[i]) continue;
+        switch(page) {
+        case ADDRESS: case CHECKS: available[i]=d->selected; break;
+        case LLDP_PAGE: case CDP_PAGE: available[i]=lookup(&l->cache,-2-page,now)!=NULL; break;
+        case INTERNET: available[i]=d->internet; break;
+        case POLICY: available[i]=strcmp(d->speed,"-") || strcmp(d->vlan,"-") || strcmp(d->router,"-"); break;
+        case IPV6: available[i]=(d->v6 && d->selected) || l->ra_until>now || *d->global; break;
+        case INDUSTRIAL: available[i]=l->sources!=0; break;
+        default: available[i]=true;
+        }
+    }
+    if (reset) current=-1;
+    if (current>=0 && available[current] && ms<r->end_ms)
+        return r->page;
+    r->end_ms=ms+1000;
+    for (int n=1;n<=PAGE_COUNT;n++) {
+        int i=(current+n)%PAGE_COUNT;
+        if (available[i]) {
+            r->end_ms=ms+1000*d->seconds[i];
+            return r->page=order[i].page;
+        }
+    }
+    return r->page=LINK_PAGE;
+}
+
 static FILE *status(int port, const char *suffix)
 {
     char name[64];
@@ -88,12 +144,15 @@ void read_diag(Diagnostics *d,const Links *links,int64_t now)
     strcpy(d->mode,"waiting");
     strcpy(d->source,"BOOT");
     strcpy(d->speed,"-"); strcpy(d->vlan,"-"); strcpy(d->router,"-");
+    char timings[256]="";
     FILE *f=fopen("/run/eg-profile","r");
     if (f) {
         if (fscanf(f,"%15s%7s%7s%7s%7s%15s%11s%7s",d->mode,a,b,d->speed,d->vlan,d->router,d->source,internet)<7)
             strcpy(d->mode,"waiting");
+        if (fscanf(f,"%*7s%*7s%255[^\n]",timings)!=1) timings[0]=0;
         fclose(f);
     }
+    screen_times(d,timings);
     f=fopen("/run/eg-port","r");
     if (f) { if (fscanf(f,"%7s",selected)!=1) selected[0]=0; fclose(f); }
     if (i && !access("/run/egdev/ssh.pid",F_OK)) {

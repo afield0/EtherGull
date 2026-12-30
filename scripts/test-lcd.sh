@@ -16,3 +16,5 @@ qemu-arm -cpu cortex-a7 -L build/br/staging "$tmp/link-screen" build/link-previe
 qemu-arm -cpu cortex-a7 -L build/br/staging "$tmp/discovery"
 "${cc[@]}" tests/diagnostics.c src/diagnostics.c src/screen.c src/graphics.c src/decode.c -o "$tmp/diagnostics"
 qemu-arm -cpu cortex-a7 -L build/br/staging "$tmp/diagnostics"
+"${cc[@]}" tests/phy.c -Wl,--wrap=ioctl -o "$tmp/phy"
+qemu-arm -cpu cortex-a7 -L build/br/staging "$tmp/phy"
