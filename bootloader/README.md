@@ -2,9 +2,72 @@
 
 EtherGull’s [GPL-2.0-only](../LICENSE) first stage boots Linux directly from SPI NAND or microSD on the Allwinner T153. The chip’s BootROM loads a 64 KiB image into SRAM. The loader initializes DDR3 and jumps to Linux without factory Boot0, OP-TEE or U-Boot. Linux starts the other three cores through the [native T153 CPU method](lume_smp.h).
 
-[Compare the factory and free boot paths](../README.md#free-bootloader-performance) · [See the installed NAND timings](../docs/development-image.md#ddr-selector-upgrade) · [Measure a restart](#comparing-serial-boot-milestones)
+[Compare the factory and free boot paths](../README.md#free-bootloader-performance) · [See the installed NAND timings](../docs/development-image.md#nand-splash) · [Measure a restart](#comparing-serial-boot-milestones)
 
 **Start with [standalone microSD](#standalone-microsd-experiment).** The card keeps the factory NAND installation intact. Power off and remove it to return to the installed system. The separate FEL updater is restricted to the bench NAND layout. The boot path only reads media.
+
+## Factory DDR calibration
+
+On this bench Lume the original Luckfox Boot0 uses a saved NAND boot parameter page. The live read-only `boot_param` partition matched the original backup and the ID in the record matched the board. The boot log reports Boot0 0a84c8b0, DDR3 at 933 MHz, geometry 0x30da and a 128 MiB simple test pass. The full record is board-specific. Keep it private with the recovery backup.
+
+An earlier offline trace lacked a valid parameter page and entered software training, including a read-reference sweep. That trace cannot establish how the saved settings are applied during a normal boot. Replaying the local Boot0 backup in an ARM emulator with its original 2 KiB parameter page and matching board ID instead produced the same DDR geometry and status as the hardware log. The trace went directly to the 933 MHz profile. The GPL 933 MHz experiment trains at 480 MHz first. These are emulated writes, with simulated status and completion bits, not measurements of pin timing.
+
+| Setting | Factory with saved page | GPL 933 MHz experiment |
+| --- | --- | --- |
+| DDR PLL multiplier word | `600004d0` | `600004d0` |
+| Controller timing 0 and refresh | `0e181f12`, `003800a4` | same |
+| PHY reference fields at offsets 0x2010 and 0x2014 | 0x45, 0x43 | 0x40, 0x40 |
+| Lane register +0x44 | 0x93, 0x95 | 0x94, 0x94 |
+| Lane registers +0x4c and +0x50 | 0x19, 0x17 | 0x1c, 0x1c |
+| Per-bit settings | Saved calibration for each byte lane | Fixed defaults |
+
+Comparing the final written values in the DDR controller and PHY range yielded 222 matches among 242 addresses. All 20 differences were in the PHY. One difference at 0x03130200 includes a simulated lock bit. The saved settings also change 0x03133064 and the lane delay words. Repeated differences of 0x20 in odd bytes are consistent with a marginal data path but do not identify a physical pin without verifying the routing.
+
+### RAM-only calibration trial
+
+A private FEL build applied this board's saved reference, delay and per-bit settings only during the 933 MHz step. It retained the GPL loader's initial 480 MHz training. The emulated final values matched at 241 of 242 addresses, with only the simulated lock bit differing. No vendor executable was included in the test loader.
+
+On hardware the SRAM test wrote and verified two complementary address-derived patterns over all 128 MiB. The same Linux 6.18.71 kernel ran on four cores at 1,008 MHz for both profiles. Two different EG01 images were held in RAM and checked against host SHA-256 digests before and after each workload. Each pair of workers ran [25 copy and CRC checks per image](../experimental/lume/check-copies.sh). Four-worker runs launched two pairs concurrently.
+
+| DDR profile | Two workers | Seconds per 50 checks | Four workers |
+| --- | ---: | ---: | ---: |
+| 480 MHz SD baseline | 150/150 | 6.70, 6.69, 6.69 | untested |
+| 933 MHz calibrated FEL, full sweep | 150/150 | 6.24, 6.24, 6.24 | 300/300 |
+| 933 MHz calibrated FEL, fresh training without sweep | 150/150 | 6.24, 6.23, 6.24 | 300/300 |
+
+All 900 calibrated checks passed over two software resets into FEL. The four-worker runs peaked at 58.6 °C CPU and 60.3 °C DDR on the first boot and 54.8 °C CPU and 56.4 °C DDR on the second. Timings include process startup, copying and CRC computation. They do not measure raw DDR bandwidth.
+
+The calibration fields changed together, so the contribution of each field remains unknown. The installed 5.10 NAND loader was unchanged.
+
+### Automatic calibration on the 6.18 SD images
+
+Both `lab-card` and `splash-trial` start at 480 MHz, retry the initial address test once with fresh training if necessary, then target 933 MHz. The bootloader and stack remain in SRAM. The SD loader reads one 2 KiB SPI NAND page at offset 0x700000, without writing to NAND. The [record decoder](ddr_record.h) checks the page sum, signature, chip ID, known DDR3 profile and value ranges. The sum detects corruption but provides no authentication. A valid record supplies the reference voltages, command/address delay and per-bit delays. The loader remeasures the common phase and strobe windows on both lanes before accepting the profile. The SD kernel and filesystem remain independent of the NAND kernel.
+
+If the record is absent, unreadable or incompatible, the [GPL calibrator](ddr_scan.h) starts with neutral data taps. It varies the reference field and lane delays, writes and reads mixed patterns with caches off and records contiguous error-free windows. It uses the relative bit centers to adjust individual delays, then measures the common window again. Each byte lane must have at least eight consecutive passing settings. The correction slopes come from measured perturbations on one board. The command/address delay retains the original GPL default during independent measurement. The calibrator does not attempt to recreate every factory trimming step.
+
+Both paths require hardware training, a scattered address test and mixed-data readback before loading the kernel. Failure resets DDR and attempts a fresh 480 MHz boot. Failed recovery stops before using DRAM. Measured settings last until reset, so a board without a usable record repeats calibration each time. Serial reports `DDR factory record` or `DDR auto calibration`, followed by `DDR validated 933 MHz` or `DDR fallback 480 MHz`. Each `DDR lane` line contains the lane, reference, phase, strobe and four packed delay words in hexadecimal.
+
+Two FEL rehearsals disabled the record reader at compile time with `make -C bootloader splash-trial SPLASH_TEST=-DDDR_FORCE_MEASURE`. Rebuild without this flag for normal use. Each independent run passed 150 two-worker and 300 four-worker checks. The DDR channel peaked at 60.7 °C and 58.3 °C respectively. All numbers below are decimal register codes, with lane 0 first.
+
+| Profile | Reference | Phase | Strobe | 50 checks |
+| --- | --- | --- | --- | --- |
+| Factory record via SPI | 69 / 67 | 147 / 149 | 25 / 23 | 6.23–6.24 s |
+| Independent run 1 | 63 / 64 | 148 / 147 | 25 / 24 | 6.24–6.25 s |
+| Independent run 2 | 63 / 62 | 149 / 147 | 24 / 25 | 6.24 s |
+
+These are results on one Lume. The missing-record test left the real partition intact. The factory path reproduced all four archived per-bit words per lane. Across the 32 per-bit fields the mean absolute differences from the saved settings were 4.63 and 5.78 taps respectively, with a maximum of 10. The independent runs took about 0.48 s longer in FEL than replaying the saved values without a timing sweep. Different centers can pass the same workloads. These measurements do not establish equal temperature or voltage margins.
+
+An initial development build replayed the factory record without re-centering the lanes on three PoE cold boots. All 32 bit delays matched the archive on every boot. No DDR retry was needed. The first and third runs reached the estimated splash at 1.34 s and the link frame at 3.79 s from the first DDR banner. The second run reported a completed E907 frame, a Linux splash flag and a link frame but lacked the application's serial takeover marker, so it failed the strict splash check. A warm FEL run needed the initial 480 MHz retry.
+
+The third cold start with unchanged factory timings produced one CRC mismatch during a four-worker run. Both input hashes still matched. A repeat on the same boot passed 600 checks and 800 byte comparisons. The cause remains open. The revised loader re-centers phase and strobe on every boot. Its FEL trial measured phase 146 / 150 and strobe 26 / 24, retained all 32 saved bit delays, and passed 450 CRC checks and 800 copy comparisons. The installed revision selected the same centers on a PoE cold start and passed another 450 CRC checks and 800 byte comparisons. CPU and DDR peaked at 63.0 and 61.8 °C respectively. From the first DDR banner, Linux entry took 1.869 s and the link frame appeared at 3.849 s. These short tests cannot rule out intermittent errors.
+
+The separate USB `lab-fast` baseline still uses 480 MHz DDR.
+
+Run `make -C bootloader test-ddr-cal` for synthetic timing windows, bit corrections, insufficient margins and invalid records. Use `test-lab-card` and `test-splash-sd` after building their respective images to verify the linked boot paths. UART timing summaries identify the selected DDR profile and any initial retry.
+
+## Early LCD startup
+
+The [splash builds](../experimental/splash/README.md) run a 32-bit E907 program during the SD or NAND read. The ARM loader asserts reset before jumping to Linux and signals a successful frame in the in-memory DTB. Linux can keep the LCD lit through the first link redraw. Only the splash builds include that firmware. The Linux backlight log records the **link frame**, even when the splash lit the panel earlier.
 
 ## From reset to Linux
 
@@ -391,7 +454,7 @@ The 2026-12-29 bench migration used [boot0_update.py](boot0_update.py) and its d
 
 #### Upgrading the installed pair
 
-The bench upgrade uses `--upgrade-from` with the previous production directory and `--previous-sha256` with its archived `fast.bin` digest. The destination must match that previous loader, including the erased tail. The next allowed state is two old copies, then old in slot 0 and new in slot 1. Other pairs, incomplete writes and changed factory blocks stop the upgrade. Two independent snapshots must agree before each write.
+The bench upgrade uses `--upgrade-from` with the previous production directory and `--previous-sha256` with its archived `ddr-selector.bin` digest (or `fast.bin` for the older loader). The destination must match that previous loader, including the erased tail. The next allowed state is two old copies, then old in slot 0 and new in slot 1. Other pairs, incomplete writes and changed factory blocks stop the upgrade. Two independent snapshots must agree before each write.
 
 Use a candidate directory containing the matching `ddr-selector.bin` and `ddr-media.bin`. The FEL command `select --fast --ddr-selector --expect nand --reference PATH/boot.img --console /dev/ttyUSB0` runs the embedded selector. The host verifies the selected payload against the archived running build. The installer also compares the staged selector to the copy in the candidate before allowing a write.
 

@@ -17,7 +17,7 @@ The 2-inch portrait display cycles through results automatically. With the PoE m
 EtherGull also includes a board support project for the **Luckfox Lume (Allwinner T153)**. We’ve booted **Linux 6.18.71** on all four ARM Cortex-A7 cores from a standalone microSD card and over USB FEL. You can try the port without changing factory NAND.
 
 - **[GPL-2.0-only bootloader](bootloader/)** — The BootROM loads a 64 KiB first stage that trains DDR3, reads microSD or SPI NAND and jumps directly to Linux. It runs without the proprietary Luckfox Boot0, OP-TEE or U-Boot. [Linux starts the secondary cores](bootloader/lume_smp.h).
-- **[Linux 6.18 board support](experimental/lume/README.md)** — The port uses the upstream kernel with a [Lume device tree](experimental/lume/lume.dts), [board-specific I/O setup](experimental/lume/io.h) and a [SPI FIFO reset fix](experimental/lume/spi-reset.patch). The CPU runs at 1,008 MHz and DDR3 at 933 MHz.
+- **[Linux 6.18 board support](experimental/lume/README.md)** — The port uses the upstream kernel with a [Lume device tree](experimental/lume/lume.dts), [board-specific I/O setup](experimental/lume/io.h) and a [SPI FIFO reset fix](experimental/lume/spi-reset.patch). The 6.18 card runs the CPU at 1,008 MHz and targets [933 MHz DDR3](bootloader/README.md#automatic-calibration-on-the-618-sd-images) using the board’s saved calibration or an independent GPL calibration sweep, with 480 MHz recovery.
 
 **Try it on microSD.** Start with the [build prerequisites](experimental/lume/README.md#build-and-run), then [build the standalone 6.18 card](experimental/lume/README.md#standalone-microsd) with `--lab`. The lab image provides a root serial shell and runs active network tests by default. Use a trusted bench. Power off and remove the card to return to the installed system.
 
@@ -86,7 +86,7 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 
 | Page | What to look for |
 | --- | --- |
-| Link and health | Speed, duplex, autonegotiation, both local MAC addresses and RX/TX errors. Link Health shows stable time, drops, recent error rate and configuration source. |
+| Link and health | Speed, duplex, autonegotiation, both local MAC addresses and RX/TX errors. Link Health shows stable time, drops, recent error rate and configuration source. The 6.18 build also shows [CPU and DDR temperatures](experimental/lume/README.md#temperature-monitoring). |
 | LLDP and CDP | Switch name, port ID, management address and advertised VLAN. Pages appear when advertisements arrive and expire with their advertised lifetime. |
 | VLAN | Compare LLDP PVID and CDP native VLAN with up to four tag IDs observed in the last 120 seconds. An access port may deliver untagged traffic. |
 | IPv4 / DHCP | Address, mask, gateway, DNS servers and granted lease duration. The local tests page also shows the DHCP server. |
@@ -100,6 +100,8 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 
 ## Free bootloader performance
 
+The [E907 splash](experimental/splash/README.md) draws the EtherGull logo while the ARM cores load Linux. Across three [NAND cold starts](docs/development-image.md#nand-splash) with Linux 5.10, estimated first light was **1.02 seconds** and the complete link screen arrived in **3.54–3.56 seconds**. On the standalone 6.18 development card, the estimated first light was **1.45 seconds** and the complete link screen arrived in **3.44–3.45 seconds** over six PoE cold starts. The timer starts at the first DDR message, after PoE negotiation. These measurements predate automatic DDR calibration. The NAND comparison below predates the splash.
+
 **EtherGull handed off to Linux in 1.14 seconds, down from 3.33 seconds with the factory boot chain.** On the same Luckfox Lume T153, the LCD backlight came on 2.14 seconds earlier and gigabit link arrived 2.09 seconds earlier.
 
 ![NAND restart comparison. Factory versus EtherGull time to Linux was 3.33 vs 1.14 seconds, backlight 5.95 vs 3.81 seconds, and Ethernet carrier 8.84 vs 6.75 seconds.](docs/nand-boot-comparison.svg)
@@ -107,7 +109,7 @@ Omit expectations you don't need. They control comparisons only. Set `checks=no`
 | NAND boot path | Luckfox factory chain | EtherGull free loader |
 | --- | --- | --- |
 | After the chip’s BootROM | Proprietary Boot0, OP-TEE and U-Boot | [64 KiB GPL-2.0-only first stage](bootloader/) directly to Linux |
-| DDR3 setup | Factory initialization code | [Source-built training and address checks](bootloader/ddr.c) at 480 and 933 MHz |
+| DDR3 setup | Factory initialization code | [GPL calibration](bootloader/ddr_cal.h), board-specific record validation and memory checks at 480 and 933 MHz |
 | Starting all four cores | Linux calls the factory PSCI firmware | Linux starts the other cores through the [native T153 driver](bootloader/lume_smp.h) |
 | Development card | The tested U-Boot reported no MMC device | Checks FAT32 for `EGDEV.BIN` and falls back to the installed kernel |
 | Best fit | Factory evaluation, U-Boot console and firmware services | Dedicated tester, SD development and [one-shot USB recovery](bootloader/README.md#one-shot-fel-command) |
@@ -179,7 +181,7 @@ Use [UART0](https://wiki.luckfox.com/Luckfox%20Lume/Lume-pinout/UART/) at **1152
 
 The production target runs Linux **5.10.198-ethergull** with a Buildroot **2026.11** BusyBox initramfs. The build uses the Luckfox kernel, BSP and board configuration directly with an ARMv7 hard-float musl toolchain. The C application draws to SPI without a desktop or display server.
 
-The [Linux 6.18.71 development image](experimental/lume/README.md) boots directly from microSD or over FEL. With four cores at 1,008 MHz and DDR3 at 933 MHz, three standalone SD starts reached the backlight marker in 3.76–3.77 seconds from the first loader message. This excludes PoE startup. Both PHYs were detected and the PoE jack passed gigabit link, DHCP, discovery and Internet checks. Production NAND still runs 5.10.
+The [Linux 6.18.71 development image](experimental/lume/README.md) boots directly from microSD or over FEL. The lab keeps the root serial console. [Optional key-only SSH](experimental/lume/README.md#ssh-from-a-card) provides passwordless sudo for the `gull` account. Both PHYs were detected and the PoE jack passed gigabit link, DHCP, discovery and Internet checks. Production NAND still runs 5.10.
 
 Start with the [Debian host requirements and SDK revisions](docs/development-image.md#rebuild). Supply the three SDK trees under `build/sdk/` before building. The repository excludes the SDK, toolchain, generated images, SSH keys and board backups. The first build downloads pinned sources.
 
@@ -203,7 +205,9 @@ The build also generates `build/EGDEV.BIN` for the free loader’s SD override a
 
 ### Standalone microSD
 
-For Linux 6.18, follow the [standalone lab card instructions](experimental/lume/README.md#standalone-microsd). For Linux 5.10, build the production target first and use util-linux, dosfstools and mtools to create the card image locally.
+For the 6.18 development card with early LCD startup, follow the [splash build instructions](experimental/splash/README.md#standalone-sd). Run `scripts/build-lab-kernel.sh` followed by `scripts/build-standalone-sd.sh --splash`. This produces `build/ethergull-splash-sd.img`. The loader reads `EGSPLASH.BIN` from the FAT root.
+
+For the original 5.10 card, build Linux first and use util-linux, dosfstools and mtools to create a standalone card image locally.
 
 ```sh
 scripts/build-standalone-sd.sh --fast

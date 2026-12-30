@@ -1,8 +1,25 @@
 # EtherGull development image
 
-The independent build creates `out/boot.img` for testing with an existing Lume bootloader. It is an Android v2 boot payload containing an ARM zImage with an embedded initramfs and a separate device tree. It has no partition table, Boot0, FES1, OP-TEE, U-Boot or coprocessor firmware. **Do not use it as a full NAND image in OpenixSuit.** The original RAM build booted through U-Boot’s `bootz` command. The revised LCD build also booted with `bootz`. The installed Android container boots through the factory U-Boot `bootm` path.
+The independent build creates `out/boot.img` for testing with an existing Lume bootloader. It is an Android v2 boot payload containing an ARM zImage with an embedded initramfs and a separate device tree. It has no partition table, Boot0, FES1, OP-TEE, U-Boot or coprocessor firmware. **Do not use it as a full NAND image in OpenixSuit.** The original RAM build booted through U-Boot’s `bootz` command. The revised LCD build also booted with `bootz`. The archived Android container supports the factory U-Boot `bootm` path. The bench installation now uses EG01.
 
 ## NAND installation
+
+### NAND splash
+
+The bench Lume runs Linux 5.10.198-ethergull DEV 9ACF343D from NAND. The [E907 firmware](../experimental/splash/README.md#nand-timing-and-compatibility) draws the portrait logo at 6 MHz while the ARM loads Linux. The link screen takes over at 1 MHz. The development card runs Linux 6.18 independently.
+
+Three PoE cold starts used the installed loader and UBI payload. The card stayed inserted with its BootROM header disabled and `EGDEV.BIN` temporarily renamed. All three logs showed an SD retry, NAND selection, completed E907 frame, Linux takeover and carrier. Times start at the first DDR banner and exclude PoE negotiation and BootROM.
+
+| Milestone | Seconds |
+| --- | ---: |
+| Estimated logo backlight | 1.022–1.023 |
+| Linux handoff | 1.191–1.193 |
+| Complete link frame | 3.543–3.555 |
+| Ethernet carrier | 6.554–6.566 |
+
+The backlight estimate uses the E907 launch marker and cycle count at nominal 600 MHz. Serial output cannot verify panel colors. The final NAND run reported four CPUs online, `ethergull_splash=1` and a passing Internet check.
+
+Both Boot0 copies were updated in order 1, 0. The other six blocks stayed intact. The full Boot0 partition readback matched `2b52a3dd0b9642b8e6e0da5b8880ac5a0fbac6108c83ce996f7a356b8ef59ae9`. The archive `splash-3eb2bbdd` contains the matching selector and 9,165,043-byte route 2 bundle. The full padded UBI boot volume readback matched `2271ffedcd145e547cc47f07818be00491c302de417eb7e90daf976c9fb63c77`. Both UBI health flags were clear. Keep the previous production archive for rollback and factory loader evaluation.
 
 ### DDR selector upgrade
 

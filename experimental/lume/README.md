@@ -2,6 +2,53 @@
 
 The T153 bench board booted [Linux 6.18.71](https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.71.tar.xz) from standalone microSD and over FEL with all four cores, the EtherGull display application, microSD and both Ethernet controllers. This experimental image runs in RAM and leaves NAND untouched. The console gives direct root access. Use a trusted bench and a card with a valid `ethergull.ini`. The Active profile runs network tests.
 
+## SSH from a card
+
+The 115200 baud serial root shell remains available. To opt in to SSH, put **one OpenSSH Ed25519 public key** in `ssh.pub` beside a valid `ethergull.ini` at the root of the first FAT32 partition. The key can have a comment. Use Active mode for either jack or Development mode for eth1. Silent mode and invalid profiles leave SSH off. Treat physical access to the card as administrative access.
+
+```sh
+# On the build host, substitute your mounted card path
+cp ~/.ssh/id_ed25519.pub /path/to/card/ssh.pub
+```
+
+Reboot. Compare the SSH host fingerprint with the one printed on the serial console before accepting it. The host key is generated in RAM for each boot. Use a fresh known-hosts file for a new boot. Retain it for the whole session.
+
+```sh
+hosts=$(mktemp)
+ssh -o UserKnownHostsFile="$hosts" -i ~/.ssh/id_ed25519 gull@BOARD_IP
+# On the Lume
+sudo -n id
+```
+
+Dropbear binds to the selected interface on port 22. Password authentication and SSH forwarding are compiled out. Root SSH logins are disabled. The fixed `gull` account (UID 1000) has unrestricted passwordless sudo. Removing the public key and rebooting disables the service. The card is read once at startup. The image builder also accepts `scripts/build-standalone-sd.sh --splash --ssh-pub ~/.ssh/id_ed25519.pub`. Keep private keys off the card. Do not distribute an image containing your login key.
+
+## Temperature monitoring
+
+The 6.18 image starts the [T153 sensor driver](temperature.h) at boot. Link Health adds CPU and DDR temperatures when readings are available. Run `eg-temp` over SSH or serial for current and peak readings in °C. Any user can read the underlying Linux hwmon files.
+
+```sh
+eg-temp
+cat /run/lume-hwmon/temp1_input /run/lume-hwmon/temp2_input
+```
+
+Both channels are on the SoC. The DDR channel does not directly measure individual DRAM cells. Each reading averages ten samples taken about 100 ms apart. Peaks track the highest such averages since boot and reset on reboot. The display refreshes its temperature data every five seconds. Missing calibration or a busy clock disables this feature without blocking Ethernet or the display. This is monitoring only, with no automatic throttling.
+
+The calibration words at SID offsets 0x2c and 0x30 and two-slope conversion follow the sun8iw22 thermal definitions in the Luckfox BSP. GPADC3 and TSENSOR use the oscillator and bus clock gates in the T153 CCU. On a 480 MHz DDR test boot, four parallel hash workers raised the recorded CPU and DDR peaks to 49.3 and 49.6 °C. Both readings fell back to about 41 °C after the workers finished. A subsequent PoE cold boot restored both sensors automatically and reported 39.1 °C CPU and 38.7 °C DDR.
+
+## Memory integrity
+
+The 6.18 SD loaders target **933 MHz DDR3** with all four CPU cores at 1,008 MHz. They read the factory calibration page from SPI NAND and validate it against the chip ID and known Lume memory profile. With a valid record the loader retains its per-bit settings and remeasures the common lane delays. If the page is missing or unusable, the [independent SRAM calibrator](../../bootloader/README.md#automatic-calibration-on-the-618-sd-images) measures settings during boot. Failed 933 MHz validation triggers a 480 MHz recovery attempt. The USB `lab-fast` baseline retains 480 MHz DDR3.
+
+The independent calibrator passed 900 mixed-data copy and CRC checks across two FEL starts with the factory reader disabled. The physical NAND record remained intact. Earlier 933 MHz trials passed fixed patterns and zero-stream SHA checks, but concurrent copies of two real EG01 bundles showed errors in 12 of 50 checks. Several differed by bit 5 of an odd byte. Three sets of 50 checks across two RAM starts passed at 480 MHz. This is a bench observation. Using this board’s saved calibration at 933 MHz, [two RAM-only trials](../../bootloader/README.md#ram-only-calibration-trial) passed 900 checks with two or four workers. These tests cover one board and two software resets. A later cold boot with unchanged factory values produced one intermittent CRC mismatch. See the [automatic calibration results](../../bootloader/README.md#automatic-calibration-on-the-618-sd-images) for the revised timing checks. The installed 5.10 NAND loader still selects its original uncalibrated 933 MHz profile. Avoid flash updates under that profile.
+
+For a mixed-data stress test copy two different known-good route-2 bundles into RAM, verify their SHA-256 digests against the build host and run [check-copies.sh](check-copies.sh) with both paths as root. For an additional byte comparison, build [compare-copies.c](compare-copies.c) with `arm-linux-gcc -static -Os -s experimental/lume/compare-copies.c -o build/compare-copies` after sourcing `build/env`. Run it once per worker with one 6,000,000–7,340,032 byte file path. Each process checks 200 copies using about 14 MiB. Check memory availability before launching concurrent workers. Compare the source hashes against the host again afterward. The separate [ram-check.c](ram-check.c) test uses arithmetic patterns and can miss errors seen with real images.
+
+Two native 480 MHz DDR splash card starts reached estimated logo backlight in 1.277 s, Linux entry in 1.672–1.673 s, the complete link frame in 3.677–3.679 s and carrier in 6.625–6.626 s. Timing starts at the first DDR message. Earlier tables below describe the older builds.
+
+## Reset and recovery
+
+The hardware watchdog is fed every four seconds and resets the board after 16 seconds without a feed. Stopping the feeder triggered a real reset on the bench. This detects a system hang that stops scheduling the feeder. It does not detect an isolated application hang. Use `sudo /sbin/reboot` for a restart or `sudo /sbin/eg-fel` for one-shot USB recovery with the EtherGull loader. Both were tested. Without a card the expected profile is Active and SSH remains disabled. Card-free selection passed a simulated profile test. A physical card-free 6.18 boot still needs verification.
+
 ## Board support
 
 The [lab driver](io.h) sets up a fixed set of T153 pins, gates and resets. The build includes it alongside the existing CPU callbacks, with no vendor kernel modules. It is specific to this Lume wiring and the tested clock profiles.
@@ -12,7 +59,7 @@ The [lab driver](io.h) sets up a fixed set of T153 pins, gates and resets. The b
 
 ## Build and run
 
-Start from a [working EtherGull build](../../docs/development-image.md#rebuild). The build reads the existing Bootlin ARM cross compiler, BusyBox, musl, libgpiod, libpcap, iproute2, ethtool, DHCP scripts, eg-curl and CA bundle. It requires dtc, fdtput, fdtget, patch, curl, xz and standard Linux kernel build dependencies. It downloads and verifies the pinned kernel tarball on first use. Kernel sources, objects, initramfs list and image pair live under `build/upstream/`. The production kernel, BSP modules, device trees, initramfs and `out/` are separate.
+Start from a [working EtherGull build](../../docs/development-image.md#rebuild). The build reads the existing Bootlin ARM cross compiler, BusyBox, musl, libgpiod, libpcap, iproute2, ethtool, DHCP scripts, eg-curl and CA bundle. The build also uses the pinned Dropbear and sudo sources, the Buildroot 2026.11 sudo patches, and the matching ARM toolchain. It requires dtc, fdtput, fdtget, patch, curl, xz and standard Linux kernel build dependencies. It downloads and verifies the pinned kernel tarball on first use. Kernel sources, objects, initramfs list and image pair live under `build/upstream/`. The production kernel, BSP modules, device trees, initramfs and `out/` are separate.
 
 ```sh
 make -C bootloader verify lab-clocks cpu-clock
@@ -39,7 +86,7 @@ cat /run/eg-eth0.check /run/eg-eth0.internet
 
 ## Initial console-only baseline
 
-The small device tree describes 128 MiB RAM, a Cortex-A7 GIC, four CPUs, the physical ARM timer and UART0. The FEL helper sets up UART pin mux and clocks. The build includes the project's [T153 SMP callbacks](../../bootloader/lume_smp.h) in the ARM sunxi object via a compiler include. The build checks the SPI driver source digest before and after applying the FIFO reset patch. The physical timer avoids relying on synchronized virtual offsets from resident firmware. The baseline device tree assumes the FEL clock profile.
+The small device tree describes 128 MiB RAM, a Cortex-A7 GIC, four CPUs, the physical ARM timer and UART0. The FEL helper sets up UART pin mux and clocks. The build includes the project's [T153 SMP callbacks](../../bootloader/lume_smp.h) in the ARM sunxi object via a compiler include. The build verifies the SPI driver before and after the FIFO reset and NAND transfer patches. The physical timer avoids relying on synchronized virtual offsets from resident firmware. The baseline device tree assumes the FEL clock profile.
 
 | Check | Revised image on PoE |
 | --- | --- |
@@ -75,7 +122,9 @@ Both runs received an IPv4 lease, configured IPv6 and showed zero loss to Cloudf
 
 ## Full-speed development boot
 
-With a persistent FEL card, run `python3 -B bootloader/bench.py lab-fast` in place of `lab`. This path checks DDR3 training at 933 MHz and steps the CPU through 480, 720 and 1,008 MHz. It verifies the clock settings before launching a separate DTB. The fast configuration drops earlycon and sets loglevel 4. Init still prints timer and SMP evidence from the kernel log. The verbose 480 MHz path remains available.
+The optional [E907 splash trial](../splash/README.md) draws the portrait boot logo in parallel with SD loading. It supports standalone SD and FEL and reads a separate EGSPLASH.BIN payload.
+
+With a persistent FEL card, run `python3 -B bootloader/bench.py lab-fast` in place of `lab`. This path checks DDR3 training at 480 MHz and steps the CPU through 480, 720 and 1,008 MHz. It verifies the clock settings before launching a separate DTB. The fast configuration drops earlycon and sets loglevel 4. Init still prints timer and SMP evidence from the kernel log. The verbose 480 MHz path remains available.
 
 At full CPU speed the display initially timed out on one-byte commands. The [SPI patch](spi-reset.patch) waits up to 100 µs for both FIFO resets to clear before the driver fills the FIFO. The display stays at 1 MHz. The patched FEL boot reached the shell marker at 0.717 s and the first-frame backlight marker at 2.263 s from execute, compared with 1.972 s and 3.535 s on the verbose baseline. These runs changed both clocks and logging.
 
@@ -89,7 +138,7 @@ sha256sum -c build/ethergull-lab-sd.img.sha256
 make -C bootloader test-lab-card
 ```
 
-The script creates `build/ethergull-lab-sd.img` (256 MiB). Writing a whole image replaces the destination partition table and files. Use a spare card. The ROM loads the GPL loader at sector 16. This SD-only loader checks and starts `EGLAB.BIN` on the first FAT32 partition. Its default profile is Active. It ignores the 5.10 file `EGDEV.BIN`, which can coexist on an upgraded development card. Future lab updates can replace just `EGLAB.BIN` from `build/upstream/images/fast/` after verifying the file. Keep the card in place during operation.
+The script creates `build/ethergull-lab-sd.img` (256 MiB). Writing a whole image replaces the destination partition table and files. Use a spare card. The ROM loads the GPL loader at sector 16. The loader uses only the SD card for the kernel. It checks and starts `EGLAB.BIN` on the first FAT32 partition. Its default profile is Active. It ignores the 5.10 file `EGDEV.BIN`, which can coexist on an upgraded development card. Future lab updates can replace just `EGLAB.BIN` from `build/upstream/images/fast/` after verifying the file. Keep the card in place during operation.
 
 Standalone boot replaces persistent FEL on that card. To return to production, power down and remove the card. For automatic USB development, swap to a [persistent FEL card](../../bootloader/README.md#persistent-fel-development-card) or restore its verified 64 KiB stub at sector 16. On the upgraded bench card only, `EGFEL.LDR` and `EGLAB.LDR` hold copies of the two loaders. The original pre-partition backup is also retained off-board.
 
@@ -105,12 +154,26 @@ Host UART timings start at the first DDR banner and exclude switch negotiation a
 
 ### NAND compatibility and recovery
 
-The build also creates `build/upstream/images/fast/nand-candidate.bin` for offline tests. This run produced 5,963,196 bytes within the 10,158,080-byte limit of the bench boot volume (80 × 126,976). Use `make -C bootloader test-lab-nand PINS=/path/to/production-backup` with the existing production artifacts and saved loader binaries. The test compares the linked selector against the backup, then runs that ARM code with simulated media. It accepted the route-2 lab bundle, rejected a corrupt payload and a route-1 bundle, and honored the existing 5.10 SD override.
+The build also creates `build/upstream/images/fast/nand-candidate.bin` for offline tests. A pre-monitoring build produced 7,065,613 bytes within the 10,158,080-byte limit of the bench boot volume (80 × 126,976). Use `make -C bootloader test-lab-nand PINS=/path/to/production-backup` with the existing production artifacts and saved loader binaries. The test compares the linked selector against the backup, then runs that ARM code with simulated media. It accepted the route-2 lab bundle, rejected a corrupt payload and a route-1 bundle, and honored the existing 5.10 SD override.
 
-**Keep 5.10 installed in NAND.** There has been no physical 6.18 NAND installation. The lab still provides an unrestricted serial root shell and assumes an inserted SD card for its profile check. Before migration, validate card-free startup, restrict console access and rehearse recovery with a known-good 5.10 maintenance image and verified boot-volume backup. Preserve the installed loader and use UBI-aware maintenance tooling for volume 4. The lab image has no NAND updater.
+**Keep 5.10 installed in NAND.** The 6.18 NAND bundle booted through an E907 rehearsal in RAM. The rehearsal uses a simulated 900 ms load deadline. The new display code finished in about 770 ms and Linux reported splash takeover. This does not verify timing from physical NAND.
+
+### NAND inspection and maintenance
+
+`sudo /sbin/eg-ubi` loads the SPI NAND module on demand, checks the five-partition bench layout and attaches the system partition. Check `cat /sys/class/ubi/ubi0/ro_mode` for 1. There is no automatic UBI scan at boot. Boot0 and the entire 10,158,080-byte boot volume matched archived SHA-256 digests. Larger PIO reads were inconsistent, so [the driver patch](spi-nand.patch) caps NAND operations at one 64-byte FIFO. Two full reads matched after the change.
+
+```sh
+sudo /sbin/eg-ubi
+sudo sha256sum /dev/mtd0ro /dev/ubi0_4
+sudo /sbin/eg-boot-volume check /tmp/installed.eg01 /tmp/next.eg01
+```
+
+Use the exact archived route-2 bundles for the installed and candidate versions. Check their SHA-256 digests separately. The checker validates sizes, ARM and DTB headers, CRC, volume health and the entire previous volume including erased padding. A CRC is not a signature.
+
+All normal device trees mark every partition read-only. Only the explicit FEL `install.py boot-lab --fast --maintenance` path changes the RAM copy of the device tree to allow writes to `sys`. Use the 480 MHz DDR initialization (`init`) and the same CPU steps as `bench.py lab-fast`. Attaching a writable UBI device can itself change metadata. The separate `install` operation uses UBI volume update and full readback. It has not been run against physical NAND on 6.18. The update is single-slot and interrupting it can require FEL recovery. Retain the known-good 5.10 maintenance image, full backups and USB recovery access.
 
 ### Repeat the stability check
 
 Copy [soak.sh](soak.sh) to the lab RAM filesystem and run `sh /tmp/soak.sh` at the serial shell. It starts four workers, checks 90 digests per worker against the expected SHA-256 of 32 MiB of zeros, and checks for SPI activity and kernel faults. An optional argument sets the number of rounds per worker. Allow several screen refresh intervals when using a smaller count. The hash test stresses the CPUs. Separate DDR testing covered four passes over 128 MiB at 933 MHz.
 
-On the third standalone boot the four workers finished in 175.14 seconds. All 360 digests matched (11.25 GiB total). The display kept refreshing, SD readback matched and the PoE interface reported zero RX/TX errors. Public pings and HTTPS continued to pass. A separate four-round run of the script verified 16 more digests. This is a short bench test. The lab configuration has no thermal monitoring.
+On the third standalone boot the four workers finished in 175.14 seconds. All 360 digests matched (11.25 GiB total). The display kept refreshing, SD readback matched and the PoE interface reported zero RX/TX errors. Public pings and HTTPS continued to pass. A separate four-round run of the script verified 16 more digests. This is a short bench test. That run predates the hwmon driver.
