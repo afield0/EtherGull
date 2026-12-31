@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Exercise the USB maintenance archive and interrupted backup cases offline."""
+from hashlib import sha256
 from pathlib import Path
 import subprocess
 import tempfile
+from unittest.mock import patch
 
 from usb_update import HERE, lab_boot, lab_media, prepare, verified
 from usb_backup import save, eg01, CAP, BLOCK, layout
@@ -44,11 +46,16 @@ with tempfile.TemporaryDirectory() as tmp:
     backup = Path(tmp)/'backup'
     save(backup, {'board.sha256': b'a'*64+b'\n', 'boot0-pages.bin': pages,
                   'mtd0.bin': boot, 'boot-volume.bin': volume, 'boot.eg01': candidate})
-    assert verified(backup)['boot.eg01'] == candidate
-    (backup/'boot.eg01').write_bytes(previous)
-    reject(verified, backup)
-    (backup/'SHA256SUMS').unlink()
-    reject(verified, backup)
+    # The updater pins the archived bench loader. The synthetic backup uses
+    # the local build, whose hash can vary with the toolchain.
+    with patch('usb_update.LOADER', '0'*64):
+        reject(verified, backup)
+    with patch('usb_update.LOADER', sha256(selector).hexdigest()):
+        assert verified(backup)['boot.eg01'] == candidate
+        (backup/'boot.eg01').write_bytes(previous)
+        reject(verified, backup)
+        (backup/'SHA256SUMS').unlink()
+        reject(verified, backup)
     for apply in (False, True):
         (_, tree), (_, kernel), (_, archive) = prepare(images, previous, candidate, apply)
         assert kernel == images[1][1] and b'rdinit=/update\0' in tree
